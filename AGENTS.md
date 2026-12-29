@@ -20,20 +20,23 @@
 
 ```bash
 # 推荐：模型和应用分层启动
-./start-models.sh      # 仅启动模型服务 (Qwen3-ASR + FunASR + summary)
+./start-models.sh      # 仅启动 FunASR 和 Qwen3.5 纪要服务
 ./start-app.sh         # 启动网关(8787) + 后端(9527) + 前端(5173)
 ./start-app.sh --no-client  # 仅网关 + 后端
 
 # 全部一起启动
 ./start.sh
 
+# 仅核对启动配置
+./start.sh --check
+
 # 移动端 H5
-./start-apph5.sh
+npm --prefix client_mobile run dev:h5
 ```
 
 **启动前检查**:
 - `server/.env` 必须存在（从 `server/.env.example` 复制）
-- 模型缓存检测：已缓存模型会离线启动，未缓存首次联网下载
+- 量化 Qwen ASR 独立部署。预先准备模型权重，按 server/.env 配置使用缓存。
 
 ### B端管理后台
 
@@ -60,7 +63,7 @@ npm run build     # 生产构建
 | 前端开发 | 5173 | Vite dev server (会议助手) |
 | 后端 API | 9527 (`run.py`) / 5000 (`app.py`) | Flask 主服务 (会议助手) |
 | 模型网关 | 8787 | 转发 ASR/摘要到本地模型 |
-| Qwen3-ASR | 8000 | 实时 ASR 服务 |
+| Qwen3-ASR | 8000（示例） | 独立部署的量化会后转写服务 |
 | FunASR | 10095 | 离线 ASR + 说话人分离 |
 | 总结服务 | 8001 | Qwen3.5-4B 推理 |
 | **B端后台前端** | 9000 | cool-admin-vue 开发服务器 |
@@ -74,7 +77,7 @@ npm run build     # 生产构建
 
 ```bash
 cd client && npm install
-npm run dev    # 开发 (http://localhost:5173，/api 代理到 localhost:5000)
+npm run dev    # 开发 (http://localhost:5173，/api 代理到 127.0.0.1:9527)
 npm run build  # 生产构建
 npm run lint   # ESLint 检查
 ```
@@ -112,7 +115,7 @@ python run.py              # 启动服务 (端口 9527)
 
 ## 前端/后端 API 代理
 
-开发环境 Vite 配置：`/api` → `http://localhost:5000`
+开发环境 Vite 配置：`/api` → `http://127.0.0.1:9527`
 
 ---
 

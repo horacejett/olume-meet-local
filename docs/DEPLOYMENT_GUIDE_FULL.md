@@ -160,6 +160,7 @@ Flask-CORS==4.0.0
 cryptography==41.0.7
 urllib3>=2.0.0
 docxtpl>=0.16.8
+psutil>=5.9,<8
 ```
 
 > 仅安装到这一步即可启动「后端 + 网关」，但模型相关接口（转写/总结）会返回 503，需继续完成第五步。
@@ -184,7 +185,19 @@ docxtpl>=0.16.8
 | Qwen3-ASR-1.7B | 离线混合 / 实时重转 | `Qwen/Qwen3-ASR-1.7B` | ~5GB（vLLM 更高） | 可选 |
 | Qwen3-ForcedAligner-0.6B | 精确时间戳对齐 | `Qwen/Qwen3-ForcedAligner-0.6B` | 小 | 可选 |
 
-### 1. 安装模型依赖（推荐：Summary 独立 venv）
+### 1. 新机使用独立量化 ASR 时
+
+量化 Qwen ASR 使用独立环境。先完成第四节，再按目标 GPU 安装兼容的 PyTorch 和模型依赖。在项目根目录执行以下命令，跳过旧版安装脚本中的 vLLM 和原版 ASR 权重。
+
+```bash
+server/venv/bin/python -m pip install 'funasr[all]>=1.0.0' 'modelscope[framework]' soundfile
+python3.11 -m venv server/venv_summary
+server/venv_summary/bin/python -m pip install 'Flask>=3,<4' 'transformers>=5,<6' torch accelerate bitsandbytes
+```
+
+按第 2 节方式 B 准备纪要权重，并准备 FunASR、流式模型和说话人模型。实际转写地址、模型名和协议按[语音预检](语音预检.md)填写。可选 ForcedAligner 由使用方单独启动。
+
+#### 原版 ASR 的完整环境（仅供旧部署）
 
 由于 `transformers>=5` 与 vLLM/ASR 的依赖可能冲突，**推荐分离 venv**：ASR/FunASR 装在主 `venv`，总结（transformers）装在 `venv_summary`。
 
@@ -242,9 +255,7 @@ export HF_ENDPOINT=https://hf-mirror.com
 - HuggingFace 缓存：`~/.cache/huggingface/hub/`
 - ModelScope 缓存：`~/.cache/modelscope/hub/`
 
-`start.sh` 会**自动检测缓存**：
-- 已缓存 → 设置离线变量（`HF_HUB_OFFLINE=1` / `MODELSCOPE_OFFLINE=1`），离线启动不联网；
-- 未缓存 → 首次启动联网下载（FunASR 可能需数分钟，总结模型较大）。
+启动时沿用环境中的模型缓存与离线设置。示例配置启用 `HF_HUB_OFFLINE=1`，请提前准备好缓存。模型库首次加载缺失的模型时是否联网，取决于对应模型库的设置。
 
 国内网络可在 `.env` 配置镜像：
 
@@ -403,7 +414,7 @@ VITE_WS_BASE_URL=wss://api.meeting.example.com
 ### 方式一：分层启动（推荐）
 
 ```bash
-# 1) 先启动模型服务（FunASR + 总结 [+ 可选 Qwen3-ASR/Aligner]）
+# 1) 先启动模型服务（FunASR + 总结）
 ./start-models.sh
 
 # 2) 再启动网关 + 后端 + 前端(dev)
@@ -421,11 +432,9 @@ VITE_WS_BASE_URL=wss://api.meeting.example.com
 ./start.sh --no-models      # 复用已起的模型，仅启动应用
 ```
 
-启动脚本会自动：
-- 清理 8000/8001/10095/10096 端口遗留进程；
-- 检测模型缓存，决定离线/联网启动；
-- 预下载缺失的 FunASR / ForcedAligner 模型；
-- 健康轮询各模型就绪后再拉起网关与后端。
+可先执行 `./start.sh --check` 离线检查参数和启动文件。量化 Qwen ASR 始终独立管理。启动器不会启动、停止或请求其接口。后端的探活和转写仍使用实际配置。
+
+同一账号和项目路径下，启动脚本使用 `server/.run/` 分别锁定应用与模型。异常退出后直接重跑同一命令，启动器核实进程归属并回收残留，再检查端口和各服务健康状态。单独启动应用时后端不会自动拉起模型。若启动后模型意外退出，后端继续接收录音，先保存会议再查日志和重启。
 
 ### 日志位置
 
@@ -435,9 +444,7 @@ server/logs/
 ├── backend.log     # 后端
 ├── client.log      # 前端 dev
 ├── funasr.log      # FunASR
-├── summary.log     # 会议总结
-├── qwen_asr.log    # Qwen3-ASR（若启用）
-└── aligner.log     # ForcedAligner（若启用）
+└── summary.log     # 会议总结
 ```
 
 ### 停止服务
@@ -586,7 +593,7 @@ sudo systemctl restart meeting-backend meeting-gateway
 | 现象 | 可能原因 | 处理 |
 |------|----------|------|
 | `ModuleNotFoundError: No module named 'flask'` | 未激活/未指向 venv | 用 `server/venv/bin/python` 启动，或 `source venv/bin/activate` |
-| 启动报端口占用 | 8000/8001/8787/9527/10095/10096 被占 | `./start.sh`（models 模式会自动清理）或手动 `fuser -k <port>/tcp` |
+| 启动报端口占用 | 已有运行实例或其他服务监听 | 检查已有启动终端、systemd 实例和端口配置。脚本只清理身份核实的本项目残留，不要按端口结束进程 |
 | 转写/总结接口返回 503 | 模型服务未起或未就绪 | 查 `server/logs/funasr.log`、`summary.log`；确认 `.env` 端点正确 |
 | 模型首次启动卡住 | 联网下载大模型 | 预下载（第五步）或配 `HF_ENDPOINT=https://hf-mirror.com` |
 | 前端能开页面但接口跨域报错 | CORS 未放行前端域名 | 后端 `.env` 设 `CORS_ORIGINS=<前端地址>` |

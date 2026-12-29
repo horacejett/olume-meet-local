@@ -4,7 +4,7 @@
 
 本仓库以 [keepreal-kaka/airecording](https://gitee.com/keepreal-kaka/airecording/tree/6e8ebbcd0872507677627a2c2d1275097cacda34) 的 `master` 提交 `6e8ebbcd0872507677627a2c2d1275097cacda34` 为起点。上游历史中有会议录音和凭据，因此从清理后的源码快照开始独立迭代，未导入原始历史、录音、会议原件和运行数据库。
 
-**本机启动请用下方分进程命令。** 上游未提交 `start.sh` 和 `start-apph5.sh`。`start-models.sh` 和 `start-app.sh` 都依赖缺失的 `start.sh`，原部署文档和 `AGENTS.md` 中相应的一键命令暂不可用。
+**本地版支持一键启动。** 新机器先完成[环境初始化](#快速启动)和模型准备，之后在仓库根目录执行 `./start.sh`。量化 Qwen ASR 由外部独立部署。
 
 ## 录音与转写
 
@@ -68,7 +68,27 @@ if not env.exists():
 PY
 ```
 
-分别在三个终端从根目录执行，每行启动一个进程。以下命令仅用于本机开发。
+### 一键启动
+
+支持 Linux 和 macOS。已有环境升级时，先执行一次 `server/venv/bin/python -m pip install -r server/requirements.txt` 补齐进程检查依赖 psutil。模型相关依赖、权重、FFmpeg 和 ffprobe 需事先准备好。独立部署量化 Qwen ASR 后，在 `server/.env` 填写 `QWEN_ASR_ENDPOINT_FOR_OFFLINE`、`QWEN_ASR_MODEL_NAME` 和实际服务所需的鉴权。旧配置中的 `START_QWEN_ASR` 不生效。
+
+```bash
+./start.sh --check  # 可选，只核对启动参数、解释器和配置，不联网、不清理进程
+./start.sh          # FunASR、Qwen3.5-4B、网关、后端和网页
+```
+
+脚本读取 `server/.env`，已有环境变量优先。启动时依次验证模型健康、网关、后端数据库和网页。模型使用已有环境和缓存设置，脚本不会安装依赖或部署量化 Qwen ASR。外部 ASR 的连通性和模型名需按[语音预检](docs/语音预检.md)单独验证。默认网页地址为 [127.0.0.1:5173](http://127.0.0.1:5173)，日志在 `server/logs/`。
+
+| 需要启动的部分 | 命令 |
+|---|---|
+| 模型、网关和后端，跳过网页 | `./start.sh --no-client` |
+| 仅 FunASR 和纪要模型 | `./start-models.sh` 或 `./start.sh models` |
+| 已有独立模型时启动应用 | `./start-app.sh`、`./start.sh app` 或 `./start.sh --no-models` |
+| 仅网关和后端 | `./start-app.sh --no-client` |
+
+**停止和异常重启**。正常退出按 Ctrl+C。异常退出后，在原目录用原账号重新执行相同命令。应用层和模型层各有一把进程锁。脚本确认相应启动器已退出后，会核对系统用户、项目目录、进程组和启动标记，回收遗留进程后再检查端口。保留 `server/.run/`，锁文件存在不代表程序在运行。重复启动、其他程序占用端口或归属无法核实，脚本会保留现有进程并提示冲突。不得按端口批量结束进程。若模型在会议期间退出，请先保存录音，再查日志并重启。
+
+**分进程调试**。以下命令可分别在三个终端运行。不要与一键启动重复运行同一服务。
 
 ```bash
 (cd server && venv/bin/python -m flask --app gateway.app:app run --host 127.0.0.1 --port 8787 --no-reload)
@@ -82,7 +102,7 @@ npm --prefix client run dev -- --host 127.0.0.1 --port 5173 --strictPort
 
 实时转录、离线识别和纪要生成需要另行准备模型环境和权重。按[部署文档](docs/DEPLOYMENT_GUIDE_FULL.md)核对 GPU、模型依赖、缓存和参数。示例配置启用了离线混合模式。请独立管理量化 Qwen ASR，确认转写接口与实际服务模型名。使用火山实时或会后转写时，无需启动本地语音模型。
 
-在 `server/` 下使用各自的模型环境运行以下入口。启动前向各进程传入所需环境变量，尤其是缓存路径与设备配置。手工启动的模型进程需单独传入配置。后端按需拉起的子进程会继承服务端环境。
+在 `server/` 下使用各自的模型环境运行以下入口。启动前向各进程传入所需环境变量，尤其是缓存路径与设备配置。手工启动的模型进程需单独传入配置。手工运行后端时，按需拉起的子进程会继承服务端环境。通过启动脚本运行的后端只连接已有模型，避免在应用层重复拉起模型。
 
 | 服务 | 入口 | 端口 |
 |---|---|---|

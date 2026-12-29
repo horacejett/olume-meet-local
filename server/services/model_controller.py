@@ -39,6 +39,15 @@ def _funasr_port() -> int:
     return int(os.getenv("FUNASR_PORT", "10095"))
 
 
+def worker_command(name: str) -> list[str]:
+    """Share the exact interpreter and module between the launcher and on-demand mode."""
+    if name == "funasr":
+        return [str(_SERVER_DIR / "venv" / "bin" / "python"), "-m", "model_services.funasr_server"]
+    if name == "summary":
+        return [_summary_server_python(), "-m", "model_services.summary_server"]
+    raise ValueError(name)
+
+
 def _port_in_use(port: int) -> bool:
     import socket
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -113,13 +122,14 @@ def _ensure_funasr_service_started(funasr_port: int, *, streaming: bool = False)
     if _port_in_use(funasr_port):
         # A manually launched server also loads FunASR on its first request.
         return _worker_ready(funasr_port, mode, timeout=wait_max)
-    py_bin = _SERVER_DIR / "venv" / "bin" / "python"
-    funasr_module = "model_services.funasr_server"
+    if os.environ.get("OLUME_SUPERVISED_APP") == "1":
+        # The foreground launcher owns the model layer, including --no-models.
+        return False
     log_path = _LOG_DIR / "funasr.log"
     _LOG_DIR.mkdir(parents=True, exist_ok=True)
     with open(log_path, "a", encoding="utf-8") as logf:
         proc = subprocess.Popen(
-            [str(py_bin), "-m", funasr_module],
+            worker_command("funasr"),
             cwd=str(_SERVER_DIR),
             env=os.environ.copy(),
             stdout=logf,
@@ -139,13 +149,13 @@ def _ensure_summary_service_started() -> bool:
     wait_max = int(os.getenv("SUMMARY_HEALTH_TIMEOUT_SEC") or "120")
     if _port_in_use(_summary_port()):
         return _worker_ready(_summary_port(), "summary", timeout=wait_max)
-    py_bin = _summary_server_python()
-    summary_module = "model_services.summary_server"
+    if os.environ.get("OLUME_SUPERVISED_APP") == "1":
+        return False
     log_path = _LOG_DIR / "summary.log"
     _LOG_DIR.mkdir(parents=True, exist_ok=True)
     with open(log_path, "a", encoding="utf-8") as logf:
         proc = subprocess.Popen(
-            [py_bin, "-m", summary_module],
+            worker_command("summary"),
             cwd=str(_SERVER_DIR),
             env=os.environ.copy(),
             stdout=logf,
@@ -235,6 +245,8 @@ def _ensure_summary() -> dict:
             if not _worker_ready(_summary_port(), "summary", timeout=timeout):
                 return {"mode": "summary", "status": "error", "error": "总结模型未就绪，请检查端口和模型服务"}
             return {"mode": _CURRENT_MODE or "summary", "status": "already_running", "summary": True}
+        if os.environ.get("OLUME_SUPERVISED_APP") == "1":
+            return {"mode": "summary", "status": "error", "error": "总结服务未运行，请检查模型启动日志"}
         vram = _summary_capacity()
         if vram["action"] == "insufficient":
             return {"mode": "summary", "status": "error", "vram": vram,

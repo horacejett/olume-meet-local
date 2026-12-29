@@ -6,3 +6,4 @@ Flask-CORS==4.0.0
 cryptography==41.0.7
 urllib3>=2.0.0
 docxtpl>=0.16.8
+psutil>=5.9,<8

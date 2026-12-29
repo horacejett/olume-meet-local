@@ -159,14 +159,14 @@ python3 -m venv venv
 ./start.sh
 ```
 
-- 会依次启动：vLLM(8002) → Qwen3-ASR(8000) → FunASR(10095) → 会议总结服务(8001) → 网关(8787) → 后端(9527) → 前端(5173)。
+- 运行 FunASR、Qwen3.5 纪要、网关、后端和网页。量化 Qwen ASR 独立部署。启动检查及异常退出后的恢复步骤见[一键启动](../README.md#一键启动)。
 - 生产环境仅支持真实模型调用，无 mock 回退，请确保 ASR/总结等模型服务已正确配置并启动。
 - 仅启动业务服务、不启动模型：`./start.sh --no-models`
 - 不启动前端：`./start.sh --no-client`
 
 ### 4. 健康检查
 
-后端提供模型健康接口（若已实现），可检查各 provider（ASR、总结、说话人）是否可用。日志位于 `server/logs/`（gateway.log、backend.log、vllm.log、qwen_asr.log、funasr.log、summary.log）。
+后端提供模型健康接口（若已实现），可检查各 provider（ASR、总结、说话人）是否可用。日志位于 `server/logs/`（gateway.log、backend.log、client.log、funasr.log、summary.log）。
 
 ---
 

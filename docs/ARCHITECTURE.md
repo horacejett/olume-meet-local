@@ -119,7 +119,7 @@ flowchart LR
 | 移动端 H5 | 5173 | `cd client_mobile && npm run dev:h5` | [client_mobile/package.json](../client_mobile/package.json) |
 | Flask 后端 | 9527 | `python run.py` 或 `start.sh app` | [server/run.py](../server/run.py), [server/app.py](../server/app.py) |
 | 模型网关 | 8787 | `python -c "from gateway.app import app; app.run(..., port=8787)"` | [server/gateway/app.py](../server/gateway/app.py) |
-| Qwen3-ASR (vLLM) | 8000 | `venv/bin/qwen-asr-serve Qwen/Qwen3-ASR-1.7B`（仅 `OFFLINE_ASR_USE_QWEN=1` 时启动） | [start.sh](../start.sh) |
+| 量化 Qwen ASR | 独立配置 | 外部部署 | [配置与探活](../server/services/qwen_asr_config.py) |
 | FunASR (实时 streaming + 离线 + 标点 + 说话人) | 10095 | `python -m model_services.funasr_server` | [server/model_services/funasr_server.py](../server/model_services/funasr_server.py) |
 | ForcedAligner | 10096 | `python model_services/aligner_server.py` | [server/model_services/aligner_server.py](../server/model_services/aligner_server.py) |
 | 总结服务 | 8001 | `python -m model_services.summary_server`（独立 venv） | [server/model_services/summary_server.py](../server/model_services/summary_server.py) |
@@ -940,14 +940,9 @@ flowchart LR
     A -->|app| AppLayer
     SM[start-models.sh] -->|exec| Mexec["start.sh models"]
     SA[start-app.sh] -->|exec| Aexec["start.sh app"]
-    SH5[start-apph5.sh] -->|set CLIENT_DIR + dev:h5<br/>then exec| AexecH5["start.sh app"]
-
     subgraph Models["模式 models"]
-        M1["清理端口 8000 8001 FUNASR ALIGNER"]
-        M2["qwen-asr-serve 8000<br/>(仅 OFFLINE_ASR_USE_QWEN=1)"]
-        M3["funasr_server 10095<br/>(streaming + 离线 + 标点 + 说话人)"]
-        M4["aligner_server 10096"]
-        M5["summary_server 8001<br/>(SUMMARY_SERVER_PYTHON)"]
+        M3["funasr_server 10095"]
+        M5["summary_server 8001"]
     end
     subgraph AppLayer["模式 app"]
         L1["网关 8787 (gateway.app)"]
@@ -958,21 +953,14 @@ flowchart LR
 
 ### 12.2 [start.sh](../start.sh) 关键约定
 
-- 模式 `all`（默认）启动模型 + 网关 + 后端 + 前端；`models` 只启模型；`app` 只启网关/后端/前端；
-- 支持 `--no-client` 跳过前端、`--no-models` 在 `all` 模式下不拉起模型；
-- 子进程用 `(... ) >> log 2>&1 &` 后台运行；脚本退出时按记录的 PID `kill`，并 `pkill -P $$` 兜底；
-- 日志路径：`server/logs/{gateway,backend,client,qwen_asr,funasr,aligner,summary}.log`；
-- 网关启动命令在脚本中**硬编码 8787**（不读 `GATEWAY_PORT`），独立运行 `python -m gateway.app` 时才读环境变量。
+- [启动器](../server/scripts/start_local.py) 默认运行本地模型和应用。支持 `models`、`app`、`--no-client`、`--no-models` 和只读检查 `--check`。
+- 应用和模型使用独立文件锁。异常重启先核对系统账号、工作目录、启动标记和进程组。端口被其他应用占用时报告冲突。日志在 `server/logs/`。
+- Qwen ASR 与可选 ForcedAligner 由外部独立部署。启动器不会管理它们。
+- 网关默认端口 8787。后端固定在 9527，网页固定在 5173，以匹配 Vite 的代理配置。
 
 ### 12.3 移动端 H5
 
-`start-apph5.sh` 仅做环境变量替换后转调 `start.sh app`：
-
-```bash
-export CLIENT_DIR="${ROOT_DIR}/client_mobile"
-export CLIENT_START_CMD="npm run dev:h5"
-exec bash "${ROOT_DIR}/start.sh" app "$@"
-```
+分别执行 `./start-app.sh --no-client` 与 `npm --prefix client_mobile run dev:h5`。
 
 小程序模式（`dev:mp-weixin`）需要在微信开发者工具里加载 `client_mobile/dist/dev/mp-weixin`，目前未集成进 start.sh，需手动执行 `npm run dev:mp-weixin` + 工具导入。
 
@@ -980,11 +968,11 @@ exec bash "${ROOT_DIR}/start.sh" app "$@"
 
 | 路径 | 谁在用 | 备注 |
 |---|---|---|
-| `server/venv` | Flask 主进程、网关、FunASR、Aligner、`qwen-asr-serve`（CLI 入口安装在 `venv/bin/`） | 安装见 [scripts/install_models.sh](../scripts/install_models.sh) |
+| `server/venv` | Flask 主进程、网关、FunASR 和启动器 | 安装见 [scripts/install_models.sh](../scripts/install_models.sh) |
 | `server/venv_summary` | 仅总结服务（启动脚本检测到则优先用），可与主 venv 隔离 transformers 依赖 | 通过 `SUMMARY_SERVER_PYTHON` 覆盖 |
-| `server/venv_vllm` | 仓库存在但当前 `start.sh` 与 `model_controller` **均未引用**；若要把 vLLM 与主 venv 隔离，需自行安装 `qwen-asr-serve` 到该 venv 并改启动命令 | — |
+| 量化 Qwen ASR 独立环境 | 由外部维护 | 只设置接口、模型名和鉴权 |
 
-依赖清单：[server/requirements.txt](../server/requirements.txt)（Flask 栈，仅 8 行）+ [server/requirements-models.txt](../server/requirements-models.txt)（funasr / qwen-asr / transformers / ModelScope 等）。
+依赖清单：[server/requirements.txt](../server/requirements.txt)（Flask 栈和启动器依赖）+ [server/requirements-models.txt](../server/requirements-models.txt)（funasr / qwen-asr / transformers / ModelScope 等）。
 
 ---
 
@@ -1130,7 +1118,7 @@ server: {
 | 变量 | 默认 | 作用 |
 |---|---|---|
 | `GATEWAY_MODE` | `local` | 预留扩展 |
-| `GATEWAY_HOST` / `GATEWAY_PORT` | `0.0.0.0` / `8787` | `python -m gateway.app` 时生效（start.sh 硬编码 8787） |
+| `GATEWAY_HOST` / `GATEWAY_PORT` | 示例为 `127.0.0.1` / `8787` | 启动器固定监听本机，读取端口配置。变更时同步调整离线转写接口地址 |
 | `LOCAL_MODEL_TIMEOUT_SEC` | 30 | 网关→上游超时 |
 | `LOCAL_MODEL_TOKEN` | — | 上游鉴权 token（FunASR 等开放时可留空） |
 | `LOCAL_OFFLINE_ASR_ENDPOINT` | `http://127.0.0.1:10095/asr/offline` | 网关上游：FunASR |
@@ -1148,7 +1136,7 @@ server: {
 | `QWEN_ASR_ENDPOINT_FOR_OFFLINE` | `http://127.0.0.1:8000/v1/audio/transcriptions` | 离线混合模式调用 Qwen3-ASR 的 transcriptions 端点 |
 | `QWEN_ASR_PORT` | 8000 | Qwen3-ASR vLLM 端口（仅供探活） |
 | `QWEN_ASR_MAX_MODEL_LEN` | 2048 | vLLM 最大上下文 |
-| `START_QWEN_ASR` | （空） | start.sh 是否拉起 Qwen3-ASR：1=强制启动；0=跳过；空=按 `OFFLINE_ASR_USE_QWEN` 自动判断 |
+| `START_QWEN_ASR` | 已停用 | 启动器不拉起外部量化服务 |
 | `FUNASR_STREAMING_MODEL_ID` | `paraformer-zh-streaming` | FunASR 流式模型 ID；可填 modelscope 完整 ID |
 | `FUNASR_STREAMING_DEVICE` | 继承 `FUNASR_DEVICE` | 流式推理设备；失败自动回退到 cpu |
 | `FUNASR_STREAMING_CHUNK_SIZE` | `0,10,5` | [左 look-back, 当前帧, 右 look-ahead]，单位 60ms 帧。[0,10,5] = 600ms 输出延迟 + 300ms 右前瞻 |
