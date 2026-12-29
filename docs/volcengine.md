@@ -1,10 +1,10 @@
-# 火山引擎会后转写与声纹配置
+# 火山引擎实时转写、会后转写与声纹配置
 
-本地版保留原有录音、数据库和 Qwen3.5-4B 纪要服务。默认关闭火山识别。管理员启用后，会议创建者仍需主动选择火山并同意外发音频。该模式在会中只录音，结束后才向火山提交文件。文件导入也受相同授权约束。禁止将火山密钥放入网页、小程序或 Git 仓库。
+本地版保留原有录音、数据库和 Qwen3.5-4B 纪要服务。默认关闭火山识别。管理员启用后，会议创建者仍需主动选择火山并同意外发音频。实时开关决定会中是否发送音频。关闭实时转写并选择火山时，会中只录音，结束后才提交文件。文件导入也受相同授权约束。禁止将火山密钥放入网页、小程序或 Git 仓库。
 
 ## 新机器准备
 
-在后端进程的环境或受保护的 `server/.env` 中配置。启用前，在火山控制台核实同一应用拥有录音文件识别标准版和所需声纹权限。安装 FFmpeg，并确保会议进程能找到 `ffmpeg`。下列空值需由部署方填写。
+在后端进程的环境或受保护的 `server/.env` 中配置。启用前，在火山控制台按需核实同一应用的流式语音识别、录音文件识别标准版和声纹权限。安装 FFmpeg，并确保会议进程能找到 `ffmpeg`。下列空值需由部署方填写。
 
 ```dotenv
 VOLC_ASR_ENABLED=1
@@ -19,7 +19,28 @@ VOLC_ASR_HOTWORDS_ENABLED=0
 - 开启 `VOLC_ASR_HOTWORDS_ENABLED=1` 才会外发本地热词表。内部术语也可能含有敏感信息，启用前请确认允许发送。
 - 不需要 `MEETING_CLOUD`、百炼凭据或额外实时服务。后端的可用状态只检查本机配置和依赖，无法证明密钥有效或火山能下载录音。
 
-## 选择一种临时音频交付方式
+## 实时字幕
+
+新机需要出站 HTTPS 和 WebSocket 访问。仅做实时识别时，无需配置对象存储或公网下载入口。先在 `server/` 执行 `venv/bin/python -m pip install -r requirements-volc-stream.txt`，安装 [websocket-client](https://github.com/websocket-client/websocket-client)（Apache-2.0）。在上面的共用凭据之外加入以下配置，再用 `venv/bin/python scripts/check_recognition.py` 检查。
+
+```dotenv
+REALTIME_TRANSCRIPTION_ALLOWED=1
+REALTIME_TRANSCRIPTION_DEFAULT=0
+VOLC_REALTIME_ENABLED=1
+VOLC_STREAM_RESOURCE=volc.seedasr.sauc.duration
+```
+
+`VOLC_STREAM_RESOURCE` 按账号开通的流式资源填写。默认示例按时长计费。预检只核对配置和依赖。后端通过 `wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async` 发送 16 kHz 单声道 16 位 PCM，按 200 毫秒打包，末包可短于该时长。WebM、Ogg、分片 MP4 使用一条持续运行的 FFmpeg 管道。Folio 的同规格 PCM 直接分包。协议与分人参数见[流式识别文档](https://docs.volcengine.com/docs/doubao-voice/large-model-streaming-automatic-speech-recognition-api-1?lang=en)与[说话人分离文档](https://docs.volcengine.com/docs/doubao-voice/speaker-separation?lang=zh)。
+
+- **选择与授权**。网页和小程序从 `recognition-options` 分别读取 `volcengineRealtimeAvailable` 和 `volcengineAvailable`。建会时需同时确认 `cloudConsent` 和 `cloudRealtimeConsent` 才能发送实时音频。仅文件授权的旧会议不会升级成流式外发。仅启用火山实时转写时，关闭开关会将会后处理改为本地，界面会提示。
+- **实时处理**。临时文字用于预览，确定的语句按时间去重并入库，保留重点和说话人。只引用会议创建者在当前应用已登记的声纹 ID，显示名在本地查找。未匹配时显示匿名标签。实时结果跳过本地 ASR、分人、标点及对齐推理。
+- **正常收尾**。客户端先停止录音并发完尾帧，再通知结束，最多等待 12 秒后保存本地录音。后端在收到火山结束确认并写入文字后记录音频摘要，再发送 `session_closed`。若上传内容与整场已确认的流一致，即使确认消息在下行丢失也不再发起文件识别。需要纪要时仍调用本地 Qwen3.5-4B。
+- **中断和续录**。字幕异常时录音继续。只有建会时文件能力可用且授权文案包含整场补转（`cloudFileFallback=true`），才允许在实时稿未确认、音频不一致或浏览器中断后续录时发送整段文件，可能另行计费。未获文件授权时保留本地录音和已有文字，提示 `CLOUD_LIVE_INCOMPLETE`，不自动生成不完整的纪要。停用火山或切换应用后也不会自动改用其他引擎。
+- **关闭**。单场关闭实时开关仍可录音、标重点。设置 `VOLC_REALTIME_ENABLED=0` 只关闭火山实时转写，`REALTIME_TRANSCRIPTION_ALLOWED=0` 同时禁止本地和火山实时转写。更改服务环境后需由管理员重启后端生效。
+
+## 文件转写、补转和声纹登记的临时音频交付
+
+以下两种方式任选其一。仅使用实时字幕可跳过本节。
 
 ### 仅允许出网的机器，使用私有 COS 存储
 
@@ -50,17 +71,17 @@ MEETING_RELAY_DIR=/var/lib/olume/asr-relay
 
 ## 如何验证
 
-1. 使用获准的测试账号和短录音。分别测试本地流程及关闭外发的场景，确认没有火山请求。选择火山模式后，确认会中没有向云端发送音频，并可回听原录音。
+1. 使用获准的测试账号和短录音。分别测试本地流程及关闭外发的场景，确认没有火山请求。选择火山并关闭实时开关，确认仅会后外发且原录音可回听。再打开实时开关，检查首句、尾音、重复响应、重点和回听。在火山控制台核对正常结束只有实时请求。
 2. 先测[匿名多人分离](https://docs.volcengine.com/docs/doubao-voice/llm-asr-speaker-separation-best-practice?lang=zh)，验证 0 毫秒首句、时间轴、说话人切换与纪要。再通过[声纹管理接口](https://docs.volcengine.com/docs/doubao-voice/voice-print-registration-management-api?lang=zh)注册获准的 5–30 秒单人样本。仅将随机别名与样本发给火山。展示名保留在本机，改名也在本地完成。当前按会议创建人和火山应用筛选最多 50 个已登记声纹，未匹配时沿用匿名标签。停用自动标注后不会随请求发送声纹 ID。
 3. 验证同名用户隔离、跨账号不可见、撤销登记和删除失败提示。删除临时音频不会撤销声纹。按官方接口说明，删除声纹属于逻辑删除。若需物理清除或管理员将停用外发，先在原应用完成撤销并向服务商确认保留策略。
-4. 模拟中断和限流。转写开始前，后端持久化任务 UUID。连接异常和轮询超时后重试会优先查原任务。仅在确认任务不存在时才会用相同编号重提文件。静音、格式错误等明确失败需核查录音后重试。云端失败时不得自动切换到另一服务。用临时副本的过期链接确认无法再下载。
+4. 模拟中断和限流，分别验证有无文件授权时的行为。会后转写开始前，后端持久化任务 UUID。连接异常和轮询超时后重试会优先查原任务。仅在确认任务不存在时才会用相同编号重提文件。静音、格式错误等明确失败需核查录音后重试。云端失败时不得自动切换到另一服务。用临时副本的过期链接确认无法再下载。
 
 ## 代码来源与离线测试
 
-语音提交、分句映射、声纹管理、签名下载及部分测试移植自 [在线版 b53e100](https://github.com/horacejett/olume-meet/tree/b53e100/server)。本地版单独限制出网、应用和账号范围，加入持久任务编号的重试处理与私有 COS 临时传输。COS 复用项目原有 SDK 体系，选装 [cos-python-sdk-v5](https://pypi.org/project/cos-python-sdk-v5/)（MIT）。
+实时协议、语音提交、分句映射、声纹管理、签名下载及部分测试移植自 [在线版 b53e100](https://github.com/horacejett/olume-meet/tree/b53e100/server)。本地版单独限制出网、应用和账号范围，加入持久任务编号的重试处理与私有 COS 临时传输。COS 复用项目原有 SDK 体系，选装 [cos-python-sdk-v5](https://pypi.org/project/cos-python-sdk-v5/)（MIT）。
 
-在已安装基础依赖及 pytest 的测试环境中，从 `server/` 运行下列命令。测试使用临时目录、内存数据库和模拟网络响应；有 FFmpeg 时还会转码合成静音，不连接云服务。
+在已安装基础依赖及 pytest 的测试环境中，从 `server/` 运行下列命令。测试使用临时目录、内存数据库和模拟网络响应。有 FFmpeg 时还会转码合成静音，不连接云服务。
 
 ```bash
-SQLITE_DB_PATH=:memory: python -m pytest -q tests/test_volcengine.py tests/test_volc_audio.py
+SQLITE_DB_PATH=:memory: python -m pytest -q tests/test_volcengine.py tests/test_volc_audio.py tests/test_volc_stream.py tests/test_recording_policy.py tests/test_recording_join.py
 ```

@@ -191,7 +191,7 @@ onMounted(() => {
   loadSummaryTemplates()
 })
 
-const { choice, ready, loading, warning, loadRecognition, resetConsent } = useRecognition()
+const { choice, ready, loading, warning, loadRecognition, resetConsent } = useRecognition(true)
 
 onShow(async () => {
   await loadRecognition()

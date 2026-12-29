@@ -96,7 +96,8 @@
       <!-- 转录工作区：flex 双栏（1.55 / 0.45） -->
       <view v-if="sessionReady && recordOnly" class="record-only-panel">
         <text class="record-only-title">{{ downgraded ? '实时通道中断，已切换到仅录音' : '实时转写已关闭' }}</text>
-        <text>{{ cloudRecognition ? '录音保存后，音频经临时中转发送至火山引擎转写并区分说话人。' : '录音保存后，由本地引擎转写并识别说话人。' }}</text>
+        <text v-if="cloudRealtime && !cloudFileFallback">本场未授权会后补转。录音和已有转写将保留在本地，可在详情页回听。</text>
+        <text v-else>{{ cloudRecognition ? '录音保存后，音频经临时中转发送至火山引擎转写并区分说话人。' : '录音保存后，由本地引擎转写并识别说话人。' }}</text>
         <view v-for="(segment, i) in focusSegments" :key="segment.id || i" class="record-focus">
           <text>重点 {{ i + 1 }}</text>
           <text>{{ formatHms(segment.startOffsetMs) }} – {{ segment.endOffsetMs == null ? '标记中' : formatHms(segment.endOffsetMs) }}</text>
@@ -156,7 +157,7 @@
             <text class="realtime-title">实时转录</text>
             <view class="latency-badge">
               <view class="latency-dot"></view>
-              <text class="latency-text">低延迟识别</text>
+              <text class="latency-text">{{ cloudRealtime ? '火山引擎' : '低延迟识别' }}</text>
             </view>
           </view>
           <view class="stream-wrap realtime-stream-wrap">
@@ -187,7 +188,7 @@
               <view class="transcribing-indicator">
                 <text v-if="realtimeStreamText" class="transcribing-live-text realtime-flow-text">{{ realtimeStreamText }}</text>
                 <view class="transcribing-wave-row">
-                  <text v-if="!realtimeStreamText" class="transcribing-label">实时转录中</text>
+                  <text v-if="!realtimeStreamText" class="transcribing-label">{{ !isRecording ? '等待开始录音' : (cloudRealtime && !cloudReady ? '正在连接实时字幕' : '实时转写中') }}</text>
                   <view class="transcribing-wave">
                     <view
                       v-for="(delay, wi) in waveIndicatorDelays"
@@ -240,7 +241,7 @@
                 <text class="participant-name">{{ sp.displayName }}</text>
               </view>
             </view>
-            <text v-else class="info-card-value info-card-muted">{{ recordOnly ? '会后识别' : '识别中…' }}</text>
+            <text v-else class="info-card-value info-card-muted">{{ recordOnly ? (cloudRealtime && !cloudFileFallback ? '暂无结果' : '会后识别') : '识别中…' }}</text>
           </view>
           <view class="glass-card info-card">
             <text class="info-card-label">文件信息</text>
@@ -250,7 +251,7 @@
             </view>
           </view>
           <view class="glass-card info-card">
-            <text class="info-card-label">会后转写</text>
+            <text class="info-card-label">转写引擎</text>
             <view class="security-row">
               <view class="security-dot"></view>
               <text class="info-card-value">{{ engineLabel }}</text>
@@ -293,7 +294,7 @@ import {
   getProcessingStatus,
 } from '@/api/meeting'
 import { buildRealtimeWsUrl } from '@/utils/request'
-import { confirmCloudRecognition, recordsWithoutStreaming } from '@/utils/recognition'
+import { confirmCloudRecognition, isCloudLiveMeeting, recordsWithoutStreaming } from '@/utils/recognition'
 import { readRecording, recordingKey } from '@/utils/recordingRecovery'
 import folioBleManager from '@/utils/folioBleManager'
 import backgroundKeepAlive from '@/utils/backgroundKeepAlive'
@@ -316,6 +317,8 @@ import {
 } from '@/utils/liveDraftBuffer'
 
 const INTERRUPT_ACTION_KEY = 'meeting_interrupt_action'
+const STREAM_TIMEOUT_MS = 12000
+const MAX_STARTUP_AUDIO_BYTES = 2 * 1024 * 1024
 
 const SPEAKER_PALETTE = [
   { avatarClass: 'avatar-indigo', textClass: 'text-indigo', fallbackName: '张总', fallbackAvatar: '张' },
@@ -417,6 +420,14 @@ export default {
       recordOnly: false,
       downgraded: false,
       cloudRecognition: false,
+      cloudRealtime: false,
+      cloudFileFallback: false,
+      cloudReady: false,
+      cloudFrames: [],
+      cloudFrameBytes: 0,
+      cloudEndSent: false,
+      cloudStreamFinished: false,
+      cloudCloseDone: null,
       capturedMs: 0,
       heartbeatTimer: null,
       recordingRegistered: false,
@@ -511,8 +522,10 @@ export default {
     },
     engineStatusText() {
       if (!this.sessionReady) return '正在确认录音设置'
+      if (this.cloudCloseDone) return '正在确认最后一句…'
       if (this.savePending) return this.audioUploaded ? '录音已上传' : (this.isLeaving ? '正在保存录音' : '录音待保存')
       if (this.recordOnly) return this.isRecording ? '仅录音 · 可标记重点' : this.audioStatusText
+      if (this.cloudRealtime && this.isRecording) return this.cloudReady ? '录音中 · 火山实时转写' : '录音中 · 正在连接实时字幕'
       if (this.isRecording) return '正在录音并实时转写'
       return this.audioStatusText
     },
@@ -585,6 +598,10 @@ export default {
         if (this.bleState.connected) return '本地调试模式 · 设备已连接，正在同步状态'
         if (this.bleState.scanning) return '本地调试模式 · 正在扫描蓝牙录音卡...'
         return '本地调试模式 · 等待连接蓝牙录音卡...'
+      }
+      if (this.cloudRealtime && !this.recordOnly && this.bleState.connected && this.folioReady) {
+        if (!this.sessionClockStarted) return '录音开始后连接火山实时转写'
+        return this.cloudReady ? '火山实时转写已就绪' : '实时字幕连接中'
       }
       if (this.recordOnly && this.bleState.connected && this.folioReady) return '蓝牙录音卡已连接 · 仅录音'
       if (this.bleState.connected && this.wsConnected && this.folioReady && this.isRecording) {
@@ -717,6 +734,8 @@ export default {
           this.meetingStartedAt = detail.startedAt || detail.createdAt || null
           this.recordOnly = recordsWithoutStreaming(detail)
           this.cloudRecognition = detail.recognitionEngine === 'volcengine'
+          this.cloudRealtime = isCloudLiveMeeting(detail)
+          this.cloudFileFallback = this.cloudRealtime && detail.cloudFileFallback === true
           const pending = readRecording(this.recordingStorageKey)
           if (pending) {
             this.loadPendingRecording(pending)
@@ -756,8 +775,10 @@ export default {
       if (this.recordOnly) return
       this.startLiveDraftTrimTimer()
       this.startStatusPolling()
+      // 火山实时会话只可建立一次，用户取消或蓝牙拒绝开录时不要占用。
+      if (this.cloudRealtime) return
       this.connectWebSocket()
-      if (!this.recordOnly) ensureRealtime().catch(() => this.fallbackToRecording())
+      if (!this.recordOnly && !this.cloudRecognition) ensureRealtime().catch(() => this.fallbackToRecording())
     },
 
     assertRecordingAccount() {
@@ -799,7 +820,8 @@ export default {
     },
 
     fallbackToRecording() {
-      if (this.recordOnly || this.debugMockMode || this.isLeaving || this.savePending || this.meetingEnded) return
+      if (this.recordOnly || this.debugMockMode || this.meetingEnded || this.cloudStreamFinished) return
+      if ((this.isLeaving || this.savePending) && !this.cloudRealtime) return
       this.recordOnly = true
       this.downgraded = true
       this.errorMsg = ''
@@ -979,23 +1001,20 @@ export default {
         this.fallbackToRecording()
         return
       }
-      this.wsOpenTimer = setTimeout(() => this.fallbackToRecording(), 12000)
+      this.wsOpenTimer = setTimeout(() => this.fallbackToRecording(), STREAM_TIMEOUT_MS)
       this.socketTask = socketTask
 
       socketTask.onOpen(() => {
-        if (this.recordOnly || this.isLeaving || this.meetingEnded || this.savePending) return
-        clearTimeout(this.wsOpenTimer)
-        this.wsOpenTimer = null
+        if (this.recordOnly || this.meetingEnded || !this.socketTask) return
+        if (!this.cloudRealtime) {
+          if (this.isLeaving || this.savePending) return
+          clearTimeout(this.wsOpenTimer)
+          this.wsOpenTimer = null
+        }
         this.wsConnected = true
         this.errorMsg = ''
-        socketTask.send({
-          data: JSON.stringify({
-            type: 'start',
-            meetingId: this.meetingId,
-            source: 'folio_ble',
-          }),
-        })
-        this.startPing()
+        this.sendStreamData(JSON.stringify({ type: 'start', meetingId: this.meetingId, source: 'folio_ble' }))
+        if (this.wsConnected) this.startPing()
         this.sendAudioConfig()
       })
 
@@ -1007,13 +1026,84 @@ export default {
         } catch (e) { /* ignore parse error */ }
       })
 
-      socketTask.onError(() => this.fallbackToRecording())
-      socketTask.onClose(() => this.fallbackToRecording())
+      const interrupted = () => { if (this.socketTask) this.fallbackToRecording() }
+      socketTask.onError(interrupted)
+      socketTask.onClose(interrupted)
+    },
+
+    sendStreamData(data) {
+      if (!this.socketTask || !this.wsConnected || this.recordOnly || this.cloudStreamFinished) return
+      try {
+        this.socketTask.send({ data, fail: () => this.fallbackToRecording() })
+      } catch {
+        this.fallbackToRecording()
+      }
+    },
+
+    // Folio 在开始命令回执前即可发包。先写本机，等服务端 ready 后再按原顺序送出。
+    bufferCloudFrame(frame) {
+      this.cloudFrameBytes += frame.byteLength
+      if (this.cloudFrameBytes > MAX_STARTUP_AUDIO_BYTES) {
+        this.fallbackToRecording()
+        return
+      }
+      this.cloudFrames.push(frame)
+    },
+
+    onCloudReady() {
+      if (this.cloudReady) return
+      clearTimeout(this.wsOpenTimer)
+      this.wsOpenTimer = null
+      this.cloudReady = true
+      this.sendAudioConfig()
+      for (const frame of this.cloudFrames) {
+        if (this.recordOnly) break
+        this.sendStreamData(frame)
+      }
+      this.cloudFrames = []
+      this.cloudFrameBytes = 0
+      this.sendCloudEndIfReady()
+    },
+
+    sendCloudEndIfReady() {
+      if (!this.cloudCloseDone || !this.cloudReady || this.cloudEndSent || this.recordOnly) return
+      this.cloudEndSent = true
+      if (this.pingTimer) clearInterval(this.pingTimer)
+      this.pingTimer = null
+      this.sendStreamData(JSON.stringify({ type: 'end' }))
+    },
+
+    // 沿用在线版 RealtimePage 的 end / session_closed 收尾，复用小程序现有 SocketTask 回调。
+    async finishCloudStream() {
+      if (!this.cloudRealtime || this.recordOnly || this.cloudStreamFinished) return
+      if (!this.socketTask) {
+        this.fallbackToRecording()
+        return
+      }
+      await new Promise((resolve) => {
+        const timer = setTimeout(() => this.fallbackToRecording(), STREAM_TIMEOUT_MS)
+        this.cloudCloseDone = () => {
+          clearTimeout(timer)
+          this.cloudCloseDone = null
+          resolve()
+        }
+        this.sendCloudEndIfReady()
+      })
     },
 
     handleWsMessage(payload) {
-      if (this.recordOnly || this.savePending || this.meetingEnded) return
+      if (this.recordOnly || this.meetingEnded || (this.savePending && !this.cloudRealtime)) return
+      if (payload.type === 'session_closed' && this.cloudRealtime) {
+        if (!this.cloudEndSent || payload.error) {
+          this.fallbackToRecording()
+          return
+        }
+        this.cloudStreamFinished = true
+        this.closeSocket()
+        return
+      }
       if (payload.type === 'ready') {
+        if (this.cloudRealtime) this.onCloudReady()
         this.meetingStatus = payload.status || 'TRANSCRIBING'
         if (typeof payload.sessionBaseOffsetMs === 'number') {
           this.sessionBaseOffsetMs = payload.sessionBaseOffsetMs
@@ -1177,7 +1267,7 @@ export default {
     async maybeStartFolioRecording() {
       if (
         !this.sessionReady || this.isLeaving || this.savePending ||
-        (!this.recordOnly && !this.wsConnected) ||
+        (!this.recordOnly && !this.cloudRealtime && !this.wsConnected) ||
         !this.bleState.connected ||
         !this.folioReady ||
         this.isRecording ||
@@ -1200,6 +1290,7 @@ export default {
         this.isRecording = true
         this.errorMsg = ''
         this.markSessionStarted()
+        if (this.cloudRealtime && !this.recordOnly && !this.socketTask) this.connectWebSocket()
         return true
       } catch (e) {
         this.errorMsg = e.message || '启动蓝牙录音失败'
@@ -1226,7 +1317,7 @@ export default {
         this.markSessionStarted()
         return
       }
-      if (!this.recordOnly && !this.wsConnected) {
+      if (!this.recordOnly && !this.cloudRealtime && !this.wsConnected) {
         uni.showToast({ title: '正在等待实时通道就绪，请稍候', icon: 'none' })
         if (!this.socketTask) {
           this.connectWebSocket()
@@ -1300,12 +1391,9 @@ export default {
       this.sendAudioConfig()
       // 每个 BLE 包即时转发（Folio 实时音频是 Ogg 流式容器，必须保持字节连续，
       // 不能在前端聚合/缓冲，否则会在 ogg 流中制造 gap 导致后端解码重复/丢段/说话人错乱）。
-      if (!this.recordOnly && this.socketTask && this.wsConnected) {
-        try {
-          this.socketTask.send({ data: buffer })
-        } catch (e) {
-          // ignore socket send error here; onClose/onError will handle interruption
-        }
+      if (!this.recordOnly) {
+        if (this.cloudRealtime && !this.cloudReady) this.bufferCloudFrame(persistedBuffer)
+        else this.sendStreamData(buffer)
       }
       this.enqueueAudioWrite(async () => {
         const audioConfig = this.audioConfig || FOLIO_DEFAULT_AUDIO_CONFIG
@@ -1322,6 +1410,7 @@ export default {
     },
 
     sendAudioConfig() {
+      if (this.cloudRealtime && !this.cloudReady) return
       if (this.recordOnly || !this.socketTask || !this.wsConnected || !this.audioConfig || this.audioConfigSent) return
       const payload = {
         type: 'audio_config',
@@ -1330,13 +1419,9 @@ export default {
         channels: this.audioConfig.channels,
         bitsPerSample: this.audioConfig.bitsPerSample,
       }
-      try {
-        this.socketTask.send({ data: JSON.stringify(payload) })
-        this.audioConfigSent = true
-        this.logAudioDebug('audio_config', 0)
-      } catch (e) {
-        // ignore send error; ws close handler will show state
-      }
+      this.sendStreamData(JSON.stringify(payload))
+      this.audioConfigSent = !this.recordOnly
+      this.logAudioDebug('audio_config', 0)
     },
 
     updateAudioDebug(buffer) {
@@ -1417,7 +1502,7 @@ export default {
       if (this.isLeaving || this.savePending || this.meetingEnded || this.debugMockMode) return
       // 会议尚未真正开始录音则无需恢复
       if (!this.sessionClockStarted || this.incompleteAudio) return
-      if (!this.recordOnly && !this.wsConnected) this.fallbackToRecording()
+      if (!this.recordOnly && !this.wsConnected && !this.cloudRealtime) this.fallbackToRecording()
       await this.maybeStartFolioRecording()
     },
 
@@ -1577,7 +1662,7 @@ export default {
       }
       this.pingTimer = setInterval(() => {
         if (!this.recordOnly && this.socketTask && this.wsConnected) {
-          this.socketTask.send({ data: JSON.stringify({ type: 'ping' }) })
+          this.sendStreamData(JSON.stringify({ type: 'ping' }))
         }
       }, 15000)
     },
@@ -1646,7 +1731,7 @@ export default {
     },
 
     _sendFocusWs(type, segmentCode) {
-      if (!this.recordOnly && this.socketTask && this.wsConnected) {
+      if (!this.recordOnly && this.socketTask && this.wsConnected && (!this.cloudRealtime || this.cloudReady)) {
         try {
           const msg = { type }
           if (segmentCode) msg.segmentCode = segmentCode
@@ -1867,7 +1952,7 @@ export default {
       try {
         if (!this.recordOnly) {
           await resumeMeeting(this.meetingId)
-          await ensureRealtime().catch(() => this.fallbackToRecording())
+          if (!this.cloudRecognition) await ensureRealtime().catch(() => this.fallbackToRecording())
           if (!this.recordOnly && !this.socketTask) this.connectWebSocket()
         }
         if (!this.bleState.connected) {
@@ -1893,6 +1978,7 @@ export default {
           incomplete: this.incompleteAudio,
           recordOnly: this.recordOnly,
           downgraded: this.downgraded,
+          cloudStreamFinished: this.cloudStreamFinished,
         })
         this.recoverySaved = true
       } catch {
@@ -1912,6 +1998,7 @@ export default {
       this.audioUploaded = !!pending.uploaded
       this.audioConfig = pending.config || FOLIO_DEFAULT_AUDIO_CONFIG
       this.incompleteAudio = !!pending.incomplete
+      this.cloudStreamFinished = pending.cloudStreamFinished === true
       this.downgraded = !!pending.downgraded && !this.recordOnly
       this.recordOnly = this.recordOnly || !!pending.recordOnly
       this.pendingDurationSec = pending.durationSec || 1
@@ -1936,7 +2023,8 @@ export default {
     async retrySave() {
       if (this.isLeaving || !this.savePending) return
       // 仅补调 end 不会发送音频。任何重新上传（包括本机恢复）都需再次确认。
-      if (this.cloudRecognition && !this.audioUploaded) {
+      const maySendFile = this.cloudRecognition && (!this.cloudRealtime || this.cloudFileFallback)
+      if (maySendFile && !this.audioUploaded) {
         const agreed = await confirmCloudRecognition(true)
         if (!agreed) return
       }
@@ -1981,8 +2069,12 @@ export default {
           this.saveCheckpoint()
           if (this.incompleteAudio) throw new Error('录音写入中断，重试可选择保存已录部分')
           this.assertRecordingAccount()
-          // 断网降级时登记可能尚未成功，先让服务端确认需要整段转写。
-          if (this.downgraded && !this.recordingRegistered) await this.registerRecording()
+          if (this.cloudRealtime) {
+            await this.finishCloudStream()
+            this.saveCheckpoint()
+          }
+          // 本地降级需登记整段转写。云端可能已完成且仅丢失了回执，由服务端对比音频摘要。
+          if (!this.cloudRealtime && this.downgraded && !this.recordingRegistered) await this.registerRecording()
           if (this.focusActive && this.focusSegmentId) {
             await endFocusSegment(this.meetingId, this.focusSegmentId, {
               endOffsetMs: this.getFocusOffsetMs(),
@@ -1996,7 +2088,7 @@ export default {
           this.saveCheckpoint()
         }
         this.assertRecordingAccount()
-        if (!this.recordOnly && this.socketTask && this.wsConnected) {
+        if (!this.cloudRealtime && !this.recordOnly && this.socketTask && this.wsConnected) {
           try { this.socketTask.send({ data: JSON.stringify({ type: 'end' }) }) } catch { /* HTTP 结束兜底 */ }
         }
         await endMeeting(this.meetingId)
@@ -2040,9 +2132,14 @@ export default {
         this.pingTimer = null
       }
       if (this.socketTask) {
-        try { this.socketTask.close() } catch (e) { /* ignore */ }
+        const task = this.socketTask
         this.socketTask = null
+        try { task.close() } catch (e) { /* ignore */ }
       }
+      if (this.cloudCloseDone) this.cloudCloseDone()
+      this.cloudReady = false
+      this.cloudFrames = []
+      this.cloudFrameBytes = 0
       this.wsConnected = false
       this.audioConfigSent = false
     },

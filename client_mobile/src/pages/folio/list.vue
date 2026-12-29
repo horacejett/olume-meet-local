@@ -437,7 +437,7 @@ export default {
 
     async chooseRecognition() {
       const options = await getRecognitionOptions().catch(() => ({}))
-      const choice = { ...recognitionDefaults(options), recognitionEngine: 'local' }
+      const choice = { ...recognitionDefaults(options, false), recognitionEngine: 'local' }
       if (choice.volcengineAvailable) {
         const engine = await new Promise((resolve) => uni.showActionSheet({
           itemList: ['本地转写', '火山引擎转写'],

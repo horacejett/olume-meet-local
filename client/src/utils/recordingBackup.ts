@@ -1,13 +1,19 @@
 // Browser-local recovery only. The authenticated meeting must be loaded before this is read.
-export function recordingKey(meetingId: string) {
+export function recordingKey(meetingId: string, recordingId?: string) {
   try {
     const id = JSON.parse(localStorage.getItem('user') || '{}')?.id
-    if (id != null) return `recording:${id}:${meetingId}`
+    if (id != null) return `recording:${id}:${meetingId}${recordingId ? ':' + recordingId : ''}`
   } catch { /* no authenticated profile */ }
   return ''
 }
 
+// Each new MediaRecorder has its own container header. Never join independent sessions in a Blob.
+export const MAX_RECORDINGS = 32
+export const MAX_RECORDING_BYTES = 200 * 1024 * 1024
+
 interface Part {
+  segment?: number
+  mimeType?: string
   audio: Blob
   elapsedMs: number
   index: number
@@ -41,20 +47,39 @@ function range(key: string) {
 }
 
 export function savePart(key: string, part: Part) {
-  return transact(key, store => store.add(part, [key, part.index]))
+  return transact(key, store => store.add(part, [key, part.segment ?? 0, part.index]))
+}
+
+export function restoreParts(parts: Part[]) {
+  if (!parts.length) return null
+  // Version 1 stored [key, index]. Those chunks all belong to segment zero.
+  const groups = new Map<number, Part[]>()
+  for (const part of parts) {
+    const segment = part.segment ?? 0
+    if (!groups.has(segment)) groups.set(segment, [])
+    groups.get(segment)!.push(part)
+  }
+  const recordings: Blob[] = []
+  let elapsedMs = 0
+  let nextSegment = 0
+  let incomplete = false
+  for (const [segment, chunks] of [...groups].sort(([a], [b]) => a - b)) {
+    chunks.sort((a, b) => a.index - b.index)
+    const gap = chunks.findIndex((part, index) => part.index !== index)
+    if (gap >= 0 || segment !== nextSegment) incomplete = true
+    nextSegment = segment + 1
+    if (gap === 0) continue // Without the first chunk this session has no media header.
+    const prefix = gap < 0 ? chunks : chunks.slice(0, gap)
+    const type = prefix[0].audio.type || prefix[0].mimeType || 'audio/webm'
+    recordings.push(new Blob(prefix.map(part => part.audio), { type }))
+    elapsedMs = Math.max(elapsedMs, prefix[prefix.length - 1].elapsedMs)
+  }
+  if (!recordings.length) throw new Error('录音缺少开头，无法自动恢复')
+  return { recordings, elapsedMs, nextSegment, incomplete }
 }
 
 export async function recoverRecording(key: string) {
-  const parts: Part[] = await transact(key, store => store.getAll(range(key)))
-  if (!parts.length) return null
-  // A storage quota error may leave gaps. Only the contiguous prefix has a valid header.
-  const gap = parts.findIndex((part, index) => part.index !== index)
-  if (gap === 0) throw new Error('录音缺少开头，无法自动恢复')
-  const prefix = gap < 0 ? parts : parts.slice(0, gap)
-  return {
-    audio: new Blob(prefix.map(part => part.audio), { type: prefix[0].audio.type }),
-    elapsedMs: prefix[prefix.length - 1].elapsedMs,
-  }
+  return restoreParts(await transact(key, store => store.getAll(range(key))))
 }
 
 export function clearRecording(key: string) {

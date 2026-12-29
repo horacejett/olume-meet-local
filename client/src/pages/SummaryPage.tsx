@@ -1,3 +1,4 @@
+import { canRetryFromFile, isCloudLiveMeeting } from '../utils/recognition'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { saveAs } from 'file-saver'
@@ -79,7 +80,9 @@ export default function SummaryPage() {
   const meetingId = searchParams.get('meetingId') || ''
   const [mode, setMode] = useState<'all' | 'focus' | 'transcript'>('all')
   const [cloud, setCloud] = useState(false)
-  const engineLabel = cloud ? '火山引擎转写' : '本地转写'
+  const [cloudLive, setCloudLive] = useState(false)
+  const [fileRetryAllowed, setFileRetryAllowed] = useState(false)
+  const engineLabel = cloudLive ? '火山引擎实时转写' : cloud ? '火山引擎转写' : '本地转写'
   const [retrying, setRetrying] = useState(false)
   const [meetingTitle, setMeetingTitle] = useState('会议纪要详情')
   const [meetingAudioUrl, setMeetingAudioUrl] = useState('')
@@ -179,6 +182,8 @@ export default function SummaryPage() {
     try {
       const detail = await meetingApi.detail(meetingId)
       setCloud(detail.recognitionEngine === 'volcengine')
+      setCloudLive(isCloudLiveMeeting(detail))
+      setFileRetryAllowed(canRetryFromFile(detail))
       setMeetingProcessingStatus(detail.status)
       setSummaryProcessingStatus(detail.summaryStatus || 'IDLE')
       setMeetingTitle(detail.title || '会议纪要详情')
@@ -190,7 +195,8 @@ export default function SummaryPage() {
       setSegments(detail.focusSegments || [])
       setTranscripts(detail.transcripts || [])
       if (detail.status === 'FAILED') setError(detail.errorMessage || '转写失败，请重试')
-      if (detail.taskType === 'TRANSCRIPT_ONLY' && detail.summaryStatus !== 'COMPLETED') {
+      if ((detail.status === 'FAILED' && isCloudLiveMeeting(detail)) ||
+          (detail.taskType === 'TRANSCRIPT_ONLY' && detail.summaryStatus !== 'COMPLETED')) {
         setMode('transcript')
         return
       }
@@ -246,7 +252,7 @@ export default function SummaryPage() {
   const prevSummaryStatusRef = useRef<string | null>(null)
 
   async function retryTranscription() {
-    if (!meetingId || retrying) return
+    if (!meetingId || retrying || !fileRetryAllowed) return
     setRetrying(true)
     try {
       const { meeting } = await meetingApi.startProcessing(meetingId)
@@ -265,12 +271,17 @@ export default function SummaryPage() {
     (status: {
       status: string
       summaryStatus: string
+      errorCode?: string | null
       errorMessage?: string | null
     }) => {
       setMeetingProcessingStatus(status.status)
       setSummaryProcessingStatus(status.summaryStatus)
 
       if (status.status === 'FAILED' || status.summaryStatus === 'FAILED') {
+        if (status.errorCode === 'CLOUD_LIVE_INCOMPLETE') {
+          setFileRetryAllowed(false)
+          if (prevStatusRef.current && prevStatusRef.current !== 'FAILED') void load()
+        }
         setError(status.errorMessage || (status.status === 'FAILED' ? '转写失败，请重试' : 'AI 总结生成失败，可重试'))
         prevSummaryStatusRef.current = status.summaryStatus
         prevStatusRef.current = status.status
@@ -812,8 +823,10 @@ export default function SummaryPage() {
           </div>
 
           {statusText && <p className="text-xs text-primary mb-2">{statusText}</p>}
-          {error && !showContentOverlay && <p className="text-sm text-rose-700 mb-2" role="alert">{error}</p>}
-          {['FAILED', 'UPLOADED'].includes(meetingProcessingStatus) && meetingAudioUrl && (
+          {cloudLive && !fileRetryAllowed && meetingProcessingStatus === 'FAILED' && meetingAudioUrl
+            ? <p className="text-sm text-amber-800 mb-2" role="alert">实时转写未完成，已保留录音和收到的转写内容。本场未授权会后补转，可回听录音。</p>
+            : error && !showContentOverlay && <p className="text-sm text-rose-700 mb-2" role="alert">{error}</p>}
+          {fileRetryAllowed && ['FAILED', 'UPLOADED'].includes(meetingProcessingStatus) && meetingAudioUrl && (
             <button type="button" className="glass-button mb-3 text-primary px-4 py-2 rounded-lg text-sm font-bold" disabled={retrying}
               onClick={() => void retryTranscription()}>
               {retrying ? '正在提交…' : meetingProcessingStatus === 'FAILED' ? '重试转写' : '开始转写'}
@@ -969,7 +982,8 @@ export default function SummaryPage() {
                     <span className="material-symbols-outlined text-primary text-2xl">shield_person</span>
                     <div className="text-[12px] leading-relaxed">
                       <span className="font-bold text-slate-800 block mb-1">音频处理方式</span>
-                      {cloud ? '音频经临时中转发送至火山引擎转写并区分说话人，纪要由本地模型生成。' : '音频转写和纪要生成均在本地完成。'}
+                      {cloudLive ? '本场已授权火山引擎实时转写，纪要由本地模型生成。'
+                        : cloud ? '音频经临时中转发送至火山引擎转写并区分说话人，纪要由本地模型生成。' : '音频转写和纪要生成均在本地完成。'}
                     </div>
                   </div>
                 </div>

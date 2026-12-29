@@ -1,7 +1,8 @@
 import { Dialog } from '@headlessui/react'
 import { saveAs } from 'file-saver'
-import { clearRecording, recordingKey, recoverRecording, savePart } from '../utils/recordingBackup'
-import { hasFinishedRecording } from '../utils/recognition'
+import { clearRecording, MAX_RECORDING_BYTES, MAX_RECORDINGS, recordingKey, recoverRecording, savePart } from '../utils/recordingBackup'
+import { createLiveAudioSession } from '../utils/liveAudioSession'
+import { hasFinishedRecording, isCloudLiveMeeting, needsRecovery, shouldStream } from '../utils/recognition'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useBlocker, useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -126,9 +127,14 @@ function transcriptSpeakerKey(item: Transcript) {
 }
 
 export default function RealtimePage() {
+  const [params] = useSearchParams()
+  const meetingId = params.get('meetingId') || ''
+  // Router history may change only the query. Never carry a previous meeting's audio into another.
+  return <RecordingSession key={params.toString()} meetingId={meetingId} recoveryRequested={params.get('recover') === '1'} />
+}
+
+function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string; recoveryRequested: boolean }) {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
-  const meetingId = searchParams.get('meetingId') || ''
   const [meetingClockMs, setMeetingClockMs] = useState(0)
   const [focusDuration, setFocusDuration] = useState('00:00')
   const [transcripts, setTranscripts] = useState<Transcript[]>([])
@@ -137,11 +143,24 @@ export default function RealtimePage() {
   const [meetingStartedAt, setMeetingStartedAt] = useState<string | null>(null)
   const [mode, setMode] = useState<'starting' | 'live' | 'recording'>('starting')
   const [cloud, setCloud] = useState(false)
+  const [cloudLive, setCloudLive] = useState(false)
+  const [allowFileFallback, setAllowFileFallback] = useState(false)
   const [recovered, setRecovered] = useState(false)
   const [backupWarning, setBackupWarning] = useState(false)
   const [connectionWarning, setConnectionWarning] = useState('')
-  const [unsavedAudio, setUnsavedAudio] = useState<Blob | null>(null)
-  const backupKey = useMemo(() => recordingKey(meetingId), [meetingId])
+  const [recordings, setRecordings] = useState<Blob[]>([])
+  const [readOnly, setReadOnly] = useState(false)
+  const [streamFinalized, setStreamFinalized] = useState(false)
+  const [resuming, setResuming] = useState(false)
+  const [incompleteBackup, setIncompleteBackup] = useState(false)
+  const lockKey = useMemo(() => recordingKey(meetingId), [meetingId])
+  const backupKeyRef = useRef('')
+  const recordingIdRef = useRef<string>()
+  const nextSegmentRef = useRef(0)
+  const activePageRef = useRef(false)
+  const resumingRef = useRef(false)
+  const bytesRecorded = recordings.reduce((total, blob) => total + blob.size, 0)
+  const cannotResume = streamFinalized || recordings.length >= MAX_RECORDINGS || bytesRecorded >= MAX_RECORDING_BYTES
   const savingRef = useRef(false)
   const fallbackRef = useRef<Promise<unknown> | null>(null)
   const elapsedRef = useRef(0)
@@ -155,17 +174,18 @@ export default function RealtimePage() {
   const liveDraftDisplay = useMemo(() => displayLiveDraft(liveDraftChunks), [liveDraftChunks])
   const prevPartialRef = useRef('')
   const [audioStatus, setAudioStatus] = useState<'idle' | 'connecting' | 'ready' | 'error'>('idle')
+  const unsavedAudio = audioStatus !== 'ready' ? recordings[0] : undefined
   const [focusActionPending, setFocusActionPending] = useState<'' | 'start' | 'end'>('')
   const sessionStartRef = useRef(Date.now())
   const sessionBaseOffsetMsRef = useRef(0)
   const meetingElapsedBaseMsRef = useRef(0)
   const meetingReadyWallTimeRef = useRef<number | null>(null)
   const meetingClockMsRef = useRef(0)
-  const wsRef = useRef<WebSocket | null>(null)
+  const liveSessionRef = useRef<ReturnType<typeof createLiveAudioSession> | null>(null)
   const mediaStreamRef = useRef<MediaStream | null>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
   const blocker = useBlocker(() => !savedRef.current &&
-    Boolean(recorderRef.current || unsavedAudio || savingRef.current))
+    Boolean(recorderRef.current || (unsavedAudio && !recovered) || savingRef.current))
   const closingWsRef = useRef(false)
   const transcriptIdsRef = useRef<Set<string>>(new Set())
   const transcriptsRef = useRef<Transcript[]>([])
@@ -257,7 +277,7 @@ export default function RealtimePage() {
   }, [segments])
 
   function getSessionElapsedMs() {
-    return Math.max(0, Date.now() - sessionStartRef.current)
+    return Math.floor(sessionBaseOffsetMsRef.current + Math.max(0, Date.now() - sessionStartRef.current))
   }
 
   function transcriptTime(item: Transcript) {
@@ -342,7 +362,7 @@ export default function RealtimePage() {
     segmentCode?: string,
     extraPayload?: Record<string, string | number | null | undefined>,
   ) {
-    const ws = wsRef.current
+    const ws = liveSessionRef.current?.ws
     if (ws && ws.readyState === WebSocket.OPEN) {
       const msg: Record<string, string | number | null | undefined> = { type }
       if (segmentCode) msg.segmentCode = segmentCode
@@ -466,15 +486,17 @@ export default function RealtimePage() {
     return 'webm'
   }
 
-  async function uploadRecordedAudio(meetingIdValue: string, recordedBlob: Blob | null) {
+  function recordingName(blob: Blob, index: number) {
+    const ext = recordingExtension(blob.type || recordingMimeTypeRef.current)
+    return `realtime-${meetingId}-${String(index + 1).padStart(2, '0')}.${ext}`
+  }
+
+  async function uploadRecordedAudio(audio: Blob[]) {
     if (audioUploadedRef.current) return
-    if (!recordedBlob?.size) throw new Error('没有可保存的录音')
-    const mimeType = recordedBlob.type || recordingMimeTypeRef.current || 'audio/webm'
-    const ext = recordingExtension(mimeType)
-    const file = new File([recordedBlob], `realtime-${meetingIdValue}-${Date.now()}.${ext}`, {
-      type: mimeType,
-    })
-    await meetingApi.uploadRealtimeAudio(meetingIdValue, file, Math.ceil(elapsedRef.current / 1000))
+    const files = audio.map((blob, index) => new File([blob], recordingName(blob, index), {
+      type: blob.type || recordingMimeTypeRef.current,
+    }))
+    await meetingApi.uploadRealtimeAudio(meetingId, files, Math.ceil(elapsedRef.current / 1000), recordingIdRef.current)
     audioUploadedRef.current = true
   }
 
@@ -493,7 +515,7 @@ export default function RealtimePage() {
       setAudioStatus('idle')
     }
     const mediaStream = mediaStreamRef.current
-    const ws = wsRef.current
+    const session = liveSessionRef.current
     recorderRef.current = null
     mediaStreamRef.current = null
 
@@ -537,11 +559,9 @@ export default function RealtimePage() {
         void audioCtxRef.current.close()
         audioCtxRef.current = null
       }
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        try { ws.send(JSON.stringify({ type: 'end' })) } catch { /* audio upload remains independent */ }
-      }
-      ws?.close()
-      wsRef.current = null
+      await session?.finish()
+      session?.ws.close()
+      liveSessionRef.current = null
       prevPartialRef.current = ''
       setLiveDraftChunks([])
       await lastWriteRef.current
@@ -559,32 +579,34 @@ export default function RealtimePage() {
   async function interruptRecording(reason: string) {
     if (closingWsRef.current) return
     const blob = await stopAudioStreaming()
-    setUnsavedAudio(blob)
+    if (blob?.size) setRecordings(previous => [...previous, blob])
     setAudioStatus('error')
     setError(reason)
   }
 
   function fallBackToRecording(id: string, ws: WebSocket | null) {
-    if (closingWsRef.current || !recorderRef.current || wsRef.current !== ws || fallbackRef.current) return
-    wsRef.current = null
+    if (closingWsRef.current || !recorderRef.current || (liveSessionRef.current?.ws ?? null) !== ws || fallbackRef.current) return
+    liveSessionRef.current = null
     ws?.close()
     clearFocusAckTimeout()
     setFocusActionPending('')
     setMode('recording')
     setLiveDraftChunks([])
-    setError('实时转写不可用，录音仍在继续。结束后将转写完整录音。')
+    setError('实时转写已中断，录音仍在继续。')
     fallbackRef.current = meetingApi.startRecording(id).catch(() => {
-      setConnectionWarning('暂时无法同步录音状态，录音仍保留在本机。')
+      if (!closingWsRef.current) setConnectionWarning('暂时无法同步录音状态，录音仍保留在本机。')
     })
   }
 
-  function openLiveTranscription(id: string, token: string) {
+  function openLiveTranscription(id: string, token: string, isCloud: boolean) {
     const wsUrl = buildRealtimeWsUrl(id, token)
     const ws = new WebSocket(wsUrl)
-    wsRef.current = ws
+    const format = isCloud ? recordingExtension(recordingMimeTypeRef.current) : undefined
+    const session = createLiveAudioSession(ws, recordedChunksRef.current, id, format)
+    liveSessionRef.current = session
     ws.onopen = () => {
-      if (wsRef.current !== ws || closingWsRef.current) return
-      ws.send(JSON.stringify({ type: 'start', meetingId: id }))
+      if (liveSessionRef.current !== session || closingWsRef.current) return
+      try { session.flush() } catch { fallBackToRecording(id, ws) }
     }
     const readyTimeout = window.setTimeout(() => fallBackToRecording(id, ws), 30000)
     ws.onerror = () => fallBackToRecording(id, ws)
@@ -593,7 +615,7 @@ export default function RealtimePage() {
       fallBackToRecording(id, ws)
     }
     ws.onmessage = (event) => {
-      if (wsRef.current !== ws || closingWsRef.current) return
+      if (liveSessionRef.current !== session || closingWsRef.current) return
       if (typeof event.data !== 'string') return
       try {
         const payload = JSON.parse(event.data) as {
@@ -729,7 +751,7 @@ export default function RealtimePage() {
           setMode('live')
           const base = payload.sessionBaseOffsetMs
           if (typeof base === 'number' && Number.isFinite(base)) {
-            sessionBaseOffsetMsRef.current = base
+            sessionBaseOffsetMsRef.current = Math.max(sessionBaseOffsetMsRef.current, base)
           }
           const elapsedMs = typeof payload.meetingElapsedMs === 'number' ? payload.meetingElapsedMs : base || 0
           bumpMeetingClockFloor(Math.max(elapsedMs, base || 0))
@@ -738,7 +760,7 @@ export default function RealtimePage() {
           }
           return
         }
-        if (payload.type === 'error') {
+        if (payload.type === 'error' || payload.type === 'session_closed') {
           if (payload.code === 'MEETING_IN_PROGRESS') {
             void interruptRecording(MEETING_IN_PROGRESS_MESSAGE)
             return
@@ -790,7 +812,9 @@ export default function RealtimePage() {
     return destination.stream
   }
 
-  async function startAudioStreaming(id: string, live: boolean, cancelled: () => boolean) {
+  async function startAudioStreaming(
+    id: string, live: boolean, isCloud: boolean, cancelled: () => boolean, resumeOffsetMs?: number,
+  ) {
     closingWsRef.current = false
     recordedChunksRef.current = []
     audioUploadedRef.current = false
@@ -826,7 +850,7 @@ export default function RealtimePage() {
         return
       }
       mediaStreamRef.current = stream
-      const recordStream = live && typeof AudioContext !== 'undefined' ? createGatedStream(stream) : stream
+      const recordStream = live && !isCloud && typeof AudioContext !== 'undefined' ? createGatedStream(stream) : stream
 
       const preferred = 'audio/webm;codecs=opus'
       const mimeType = MediaRecorder.isTypeSupported(preferred) ? preferred : ''
@@ -837,42 +861,45 @@ export default function RealtimePage() {
         ? { mimeType, audioBitsPerSecond: 128000 }
         : { audioBitsPerSecond: 128000 }
       const recorder = new MediaRecorder(recordStream, recorderOptions)
-      if (!live) {
+      if (!live && resumeOffsetMs === undefined) {
         await meetingApi.startRecording(id)
         if (cancelled()) return
       }
       recorderRef.current = recorder
       recordingMimeTypeRef.current = recorder.mimeType || mimeType || 'audio/webm'
-      recorder.ondataavailable = async (ev: BlobEvent) => {
+      const segment = nextSegmentRef.current
+      const key = backupKeyRef.current
+      recorder.ondataavailable = (ev: BlobEvent) => {
         if (!ev.data.size) return
         const index = recordedChunksRef.current.push(ev.data) - 1
-        lastWriteRef.current = savePart(backupKey, {
-          audio: ev.data, index, elapsedMs: closingWsRef.current ? elapsedRef.current : getSessionElapsedMs(),
+        lastWriteRef.current = savePart(key, {
+          audio: ev.data, index, segment, mimeType: recordingMimeTypeRef.current,
+          elapsedMs: closingWsRef.current ? elapsedRef.current : getSessionElapsedMs(),
         }).catch(() => setBackupWarning(true))
-        const ws = wsRef.current
-        if (ws?.readyState !== WebSocket.OPEN) return
-        try {
-          const buffer = await ev.data.arrayBuffer()
-          if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) ws.send(buffer)
-        } catch { fallBackToRecording(id, ws) }
+        const session = liveSessionRef.current
+        if (!session) return
+        try { session.flush() } catch { fallBackToRecording(id, session.ws) }
       }
       recorder.onerror = () => void interruptRecording('录音设备出现异常，录音已停止。')
       stream.getAudioTracks().forEach(track => {
         track.onended = () => void interruptRecording('麦克风已断开，录音已停止。')
       })
-      recorder.start(2000)
+      recorder.start(live ? (isCloud ? 400 : 2000) : 1000)
+      nextSegmentRef.current++
       sessionStartRef.current = Date.now()
-      setMeetingClockBase(0)
+      sessionBaseOffsetMsRef.current = resumeOffsetMs ?? 0
+      setMeetingClockBase(sessionBaseOffsetMsRef.current)
+      setRecovered(false)
       setAudioStatus('ready')
-      setMeetingStartedAt(new Date(sessionStartRef.current).toISOString())
+      if (resumeOffsetMs === undefined) setMeetingStartedAt(new Date(sessionStartRef.current).toISOString())
       if (live) {
         // Start capture before model preparation, and never gate saving on ASR startup.
         try {
-          const ws = openLiveTranscription(id, token)
-          void modelApi.ensureRealtime().then(result => {
+          const ws = openLiveTranscription(id, token, isCloud)
+          if (!isCloud) void modelApi.ensureRealtime().then(result => {
             if (result.success === false) fallBackToRecording(id, ws)
           }).catch(() => fallBackToRecording(id, ws))
-        } catch { fallBackToRecording(id, wsRef.current) }
+        } catch { fallBackToRecording(id, liveSessionRef.current?.ws ?? null) }
       } else {
         setMode('recording')
       }
@@ -885,29 +912,70 @@ export default function RealtimePage() {
     }
   }
 
+  async function resumeRecording() {
+    if (!meetingId || readOnly || !recovered || cannotResume || resumingRef.current || savingRef.current) return
+    resumingRef.current = true
+    setResuming(true)
+    setError('')
+    try {
+      const { meeting } = await meetingApi.resume(meetingId, elapsedRef.current, recordingIdRef.current)
+      if (!activePageRef.current) return
+      if (meeting.isOwner === false || meeting.cloudStreamFinalized || hasFinishedRecording(meeting) ||
+          (recordingIdRef.current && meeting.recordingId !== recordingIdRef.current)) {
+        setStreamFinalized(true)
+        setError('会议状态已更改，无法继续录音。请先下载已有录音。')
+        return
+      }
+      const base = Math.max(elapsedRef.current, meeting.resumeOffsetMs || 0)
+      // The resume endpoint closes any outstanding focus before new audio starts.
+      setSegments(previous => previous.map(segment => {
+        if (focusSegmentEndMs(segment) != null) return segment
+        const end = Math.max(base, focusSegmentStartMs(segment))
+        return { ...segment, endOffsetMs: end, rawEndOffsetMs: end, endReason: 'interrupted', boundaryStatus: 'pending_full_audio' }
+      }))
+      const live = shouldStream(meeting)
+      setMode(live ? 'starting' : 'recording')
+      await startAudioStreaming(meetingId, live, meeting.recognitionEngine === 'volcengine',
+        () => !activePageRef.current, base)
+    } catch (err) {
+      const data = (err as { response?: { data?: { error?: string } } })?.response?.data
+      setError(data?.error || '暂时无法继续录音，请稍后重试。')
+    } finally {
+      resumingRef.current = false
+      setResuming(false)
+    }
+  }
+
   async function endMeeting() {
-    if (!meetingId || savingRef.current) return
+    if (!meetingId || readOnly || savingRef.current || resumingRef.current) return
     savingRef.current = true
     setIsLeaving(true)
     setRecovered(false)
     setError('')
     setConnectionWarning('')
     try {
-      const focusDone = activeSegment ? endFocus('meetingEnded') : undefined
-      const blob = unsavedAudio || await stopAudioStreaming()
-      setUnsavedAudio(blob)
+      const focusDone = activeSegment && recorderRef.current ? endFocus('meetingEnded') : undefined
+      const latest = recorderRef.current ? await stopAudioStreaming() : null
+      const audio = latest ? [...recordings, latest] : recordings
+      setRecordings(audio)
       await focusDone
-      await fallbackRef.current
-      if (!blob?.size) {
+      // A cloud session may already be committed even when the ACK was lost.
+      // Upload independently; only the server can verify whether the full stream matches.
+      if (!cloudLive) await fallbackRef.current
+      if (!audio.length) {
         setAudioStatus('error')
         setError('没有采集到声音，会议尚未结束。请检查麦克风后重试。')
         return
       }
-      await uploadRecordedAudio(meetingId, blob)
-      await clearRecording(backupKey).catch(() => undefined)
+      if (audio.length > MAX_RECORDINGS || audio.reduce((n, blob) => n + blob.size, 0) > MAX_RECORDING_BYTES) {
+        setError('录音超过 32 段或 200 MiB，无法合并上传，请逐段下载。')
+        return
+      }
+      await uploadRecordedAudio(audio)
       await meetingApi.end(meetingId)
+      await clearRecording(backupKeyRef.current).catch(() => undefined)
       savedRef.current = true
-      setUnsavedAudio(null)
+      setRecordings([])
       if (blocker.state === 'blocked') blocker.proceed()
       else navigate(`/summary?meetingId=${encodeURIComponent(meetingId)}`, { replace: true })
     } catch (err) {
@@ -924,7 +992,7 @@ export default function RealtimePage() {
   }
 
   function requestLeave(path: string) {
-    if (!savingRef.current) navigate(path)
+    if (!savingRef.current && !resumingRef.current) navigate(path)
   }
 
   useEffect(() => {
@@ -934,6 +1002,7 @@ export default function RealtimePage() {
     }
     // StrictMode may clean up during an async load. Never reopen the microphone after unmount.
     let cancelled = false
+    activePageRef.current = true
     savedRef.current = false
     transcriptIdsRef.current = new Set()
     transcriptsRef.current = []
@@ -960,26 +1029,47 @@ export default function RealtimePage() {
           navigate(`/summary?meetingId=${encodeURIComponent(meetingId)}`, { replace: true })
           return
         }
-        setCloud(detail.recognitionEngine === 'volcengine')
-        const backup = await recoverRecording(backupKey).catch(() => {
-          setBackupWarning(true)
-          return null
-        })
-        if (cancelled) return
+        const isCloud = detail.recognitionEngine === 'volcengine'
+        const live = shouldStream(detail)
+        setCloud(isCloud)
+        setCloudLive(isCloudLiveMeeting(detail))
+        setAllowFileFallback(detail.cloudFileFallback === true)
         const rows = detail.transcripts || []
         transcriptIdsRef.current = new Set(rows.map(item => item.id))
         setTranscripts(rows)
         setSegments(detail.focusSegments || [])
-        if (backup) {
-          setRecovered(true)
-          setUnsavedAudio(backup.audio)
-          elapsedRef.current = meetingClockMsRef.current = backup.elapsedMs
-          setMeetingClockMs(backup.elapsedMs)
+        if (detail.isOwner === false) {
+          setReadOnly(true)
           return
         }
-        const live = detail.recognitionEngine !== 'volcengine' && detail.realtimeTranscription !== false &&
-          detail.status !== 'RECORDING'
-        await startAudioStreaming(meetingId, live, () => cancelled)
+        setStreamFinalized(Boolean(detail.cloudStreamFinalized))
+        recordingIdRef.current = detail.recordingId
+        backupKeyRef.current = recordingKey(meetingId, detail.recordingId)
+        const resumeRequired = recoveryRequested || needsRecovery(detail) ||
+          Boolean(detail.transcripts?.length || detail.focusSegments?.length)
+        let backup
+        try {
+          backup = await recoverRecording(backupKeyRef.current)
+        } catch {
+          if (cancelled) return
+          if (resumeRequired) {
+            setAudioStatus('error')
+            setError('无法读取本机录音缓存。请回到原浏览器，或检查网站存储权限后重试。')
+            return
+          }
+          setBackupWarning(true)
+        }
+        if (cancelled) return
+        if (backup || resumeRequired) {
+          setRecovered(true)
+          setRecordings(backup?.recordings || [])
+          nextSegmentRef.current = backup?.nextSegment || 0
+          setIncompleteBackup(Boolean(backup?.incomplete))
+          elapsedRef.current = meetingClockMsRef.current = backup?.elapsedMs || 0
+          setMeetingClockMs(elapsedRef.current)
+          return
+        }
+        await startAudioStreaming(meetingId, live, isCloud, () => cancelled)
       } catch (err: unknown) {
         if (cancelled) return
         const message =
@@ -990,8 +1080,8 @@ export default function RealtimePage() {
       }
     }
     let release: (() => void) | undefined
-    if (navigator.locks && backupKey) {
-      void navigator.locks.request(backupKey, { ifAvailable: true }, async lock => {
+    if (navigator.locks && lockKey) {
+      void navigator.locks.request(lockKey, { ifAvailable: true }, async lock => {
         if (cancelled) return
         if (!lock) {
           setError('本场会议已在其他标签页打开，请回到原标签页继续录音。')
@@ -1007,13 +1097,14 @@ export default function RealtimePage() {
     }
     return () => {
       cancelled = true
+      activePageRef.current = false
       clearFocusAckTimeout()
       void stopAudioStreaming().finally(() => release?.())
     }
-  }, [meetingId, navigate, backupKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [meetingId, navigate, lockKey, recoveryRequested]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!unsavedAudio && audioStatus !== 'ready' && !isLeaving) return
+    if ((!unsavedAudio || recovered) && audioStatus !== 'ready' && !isLeaving) return
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault()
       event.returnValue = ''
@@ -1022,7 +1113,7 @@ export default function RealtimePage() {
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload)
     }
-  }, [unsavedAudio, audioStatus, isLeaving])
+  }, [unsavedAudio, audioStatus, isLeaving, recovered])
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -1063,8 +1154,9 @@ export default function RealtimePage() {
   }, [transcripts])
 
   useEffect(() => {
-    scrollToBottom(true)
-  }, [transcripts, liveDraftDisplay, segments])
+    if (audioStatus === 'ready') scrollToBottom(true)
+    else if (streamRef.current) streamRef.current.scrollTop = 0
+  }, [transcripts, liveDraftDisplay, segments, audioStatus])
 
   const waveDelays = [0.1, 0.3, 0.5, 0.2, 0.4, 0.6, 0.3, 0.5, 0.2, 0.1]
 
@@ -1213,11 +1305,15 @@ export default function RealtimePage() {
   }, [focusBoundariesFromSegments, transcripts, segments, speakerViewsByKey, mode])
 
   const recording = audioStatus === 'ready'
-  const statusLabel = isLeaving ? '正在保存' : unsavedAudio ? '待保存' : recording ? '正在录音'
+  const statusLabel = readOnly ? '只读' : isLeaving ? '正在保存' : resuming ? '正在恢复'
+    : recovered ? (streamFinalized ? '待保存' : '已暂停') : unsavedAudio ? '待保存' : recording ? '正在录音'
     : audioStatus === 'error' ? '未录音' : '准备中'
   const engine = cloud ? '火山引擎' : '本地'
-  const modeLabel = !recording ? `${engine}会后转写`
-    : mode === 'live' ? '本地实时转写' : mode === 'recording' ? `仅录音 · ${engine}会后转写` : '正在连接实时转写…'
+  const offlineLabel = cloudLive ? (allowFileFallback ? '会后补转' : '无会后补转') : `${engine}会后转写`
+  const modeLabel = readOnly ? '共享会议 · 仅查看' : !recording ? (cloudLive ? '火山引擎实时转写' : offlineLabel)
+    : mode === 'live' ? `${engine}实时转写` : mode === 'recording' ? `仅录音 · ${offlineLabel}` : `正在连接${engine}实时转写…`
+  const savedHint = streamFinalized ? '实时转写已结束，可保存或下载录音。' : !cloudLive ? `保存后将由${engine}转写音频。`
+    : allowFileFallback ? '实时转写不完整时，将由火山引擎补转完整录音。' : '仅保存录音和已有转写，不再补转。'
 
   return (
     <div className="realtime-page min-h-screen">
@@ -1304,8 +1400,16 @@ export default function RealtimePage() {
                   <span className="lg:hidden font-mono font-semibold text-indigo-700">{formatHhMmSs(meetingClockMs)}</span>
                 </p>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
+              {readOnly ? (
+                <button type="button" className="glass-button py-3 px-4 rounded-lg text-sm" onClick={() => navigate('/meetings')}>返回会议列表</button>
+              ) : <div className="flex items-center gap-2 shrink-0">
+                {recovered ? !cannotResume && (
+                  <button type="button" disabled={resuming || isLeaving} onClick={() => void resumeRecording()}
+                    className="flex flex-1 sm:flex-none items-center justify-center gap-1 px-3 sm:px-5 py-3 rounded-lg text-sm font-bold bg-primary text-white disabled:opacity-60">
+                    <span aria-hidden="true" className="material-symbols-outlined text-xl">mic</span>
+                    {resuming ? '正在恢复…' : '继续录音'}
+                  </button>
+                ) : <button
                   onClick={() => {
                     if (activeSegment) {
                       void endFocus('manual')
@@ -1333,17 +1437,17 @@ export default function RealtimePage() {
                           ? `结束重点 ${focusDuration}`
                           : '开始重点'}
                   </span>
-                </button>
-                <button
+                </button>}
+                {(!recovered || unsavedAudio) && <button
                   className="flex items-center gap-1 px-3 sm:px-5 py-3 rounded-lg text-sm btn-authority disabled:opacity-60"
-                  disabled={isLeaving || (!recording && !unsavedAudio) || Boolean(focusActionPending)}
+                  disabled={resuming || isLeaving || (!recording && !unsavedAudio) || Boolean(focusActionPending)}
                   onClick={() => { void endMeeting() }}
                   type="button"
                 >
                   <span className="material-symbols-outlined text-[20px]">stop_circle</span>
-                  <span>{isLeaving ? '保存中…' : unsavedAudio ? (recovered ? '保存录音' : '重试保存') : '结束会议'}</span>
-                </button>
-              </div>
+                  <span>{isLeaving ? '保存中…' : unsavedAudio ? (recovered ? '保存并结束' : '重试保存') : '结束会议'}</span>
+                </button>}
+              </div>}
             </div>
 
             {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
@@ -1357,25 +1461,37 @@ export default function RealtimePage() {
                 activeSegment ? 'focus-active-outline' : ''
               }`}
             >
-              {(!recording || mode !== 'live') && (
-                <div className="text-center py-8 px-3 shrink-0">
+              {readOnly && <p className="p-3 text-sm text-slate-600">可查看已确认的转写和重点。仅会议创建者可以继续录音。</p>}
+              {!readOnly && (!recording || mode !== 'live') && (
+                <div className="text-center py-6 px-3 shrink-0">
                   <span aria-hidden="true" className="material-symbols-outlined text-4xl text-indigo-600">{recording ? 'mic' : 'audio_file'}</span>
                   <h3 className="mt-2 text-lg font-bold text-slate-800">
-                    {recovered && unsavedAudio ? '已找回未保存的录音' : unsavedAudio ? '录音已停止' : statusLabel}
+                    {recovered ? (unsavedAudio ? `已找回 ${recordings.length} 段录音` : '本机未找到录音')
+                      : unsavedAudio ? '录音已停止' : statusLabel}
                   </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                    {isLeaving ? '正在保存录音，请保持页面打开。' : unsavedAudio
-                      ? `${recovered ? '仅恢复了浏览器已缓存的部分。' : ''}保存后将由${engine}转写音频。`
-                      : recording ? mode === 'recording' ? '会中可标记重点，会议结束后生成完整转写。' : '录音已开始，正在准备实时转写。'
-                        : audioStatus === 'error' ? '请确认录音设备和网络可用。' : '请允许浏览器使用麦克风。'}
+                  <p className="mt-2 mx-auto max-w-md text-sm leading-relaxed text-slate-600">
+                    {isLeaving ? '正在保存录音，请保持页面打开。' : recovered && !unsavedAudio
+                      ? '请回到原设备的浏览器查看录音。' + (streamFinalized ? '实时转写已结束，请在原设备保存。'
+                        : '在这里继续录音将无法合并原设备上未上传的音频。')
+                      : unsavedAudio ? `${recovered ? '已恢复本机缓存。' : ''}${savedHint}`
+                      : recording ? mode === 'recording' ? `会中可标记重点。${savedHint}` : '录音已开始，正在准备实时转写。'
+                        : audioStatus === 'error' ? '请确认设备、网络和浏览器权限。' : '请允许浏览器使用麦克风。'}
                   </p>
-                  {unsavedAudio && (
-                    <button type="button" className="mt-4 rounded-lg px-4 py-3 text-primary text-sm font-bold bg-white shadow-sm"
-                      onClick={() => saveAs(unsavedAudio, `realtime-${meetingId}.${recordingExtension(unsavedAudio.type)}`)}>
-                      下载录音
-                    </button>
+                  {recovered && !streamFinalized && cannotResume && (
+                    <p role="alert" className="mt-2 text-sm text-amber-800">已达到 32 段或 200 MiB 上限，请保存或逐段下载。</p>
                   )}
-                  {!unsavedAudio && audioStatus === 'error' && (
+                  {incompleteBackup && <p role="alert" className="mt-2 text-sm text-amber-800">部分缓存缺失，仅恢复了每段开头连续的音频。</p>}
+                  {unsavedAudio && (
+                    <div className="flex flex-wrap justify-center gap-2 mt-4">
+                      {recordings.map((blob, index) => (
+                        <button type="button" key={index} className="rounded-lg px-4 py-3 text-primary text-sm font-bold bg-white shadow-sm"
+                          onClick={() => saveAs(blob, recordingName(blob, index))}>
+                          {recordings.length === 1 ? '下载录音' : `下载第 ${index + 1} 段`}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {!unsavedAudio && !recovered && audioStatus === 'error' && (
                     <button className="mt-3 px-4 py-3 font-semibold text-primary" type="button" onClick={() => window.location.reload()}>重新尝试</button>
                   )}
                 </div>
@@ -1472,12 +1588,12 @@ export default function RealtimePage() {
                   <div className="flex items-center gap-2 mt-1">
                     <span className="material-symbols-outlined text-[14px] text-slate-400">description</span>
                     <span className="font-mono text-xs text-slate-500 truncate">
-                      {meetingId ? `live_${meetingId.replace(/^m_/, '')}.${recordingExtension(unsavedAudio?.type || recordingMimeTypeRef.current)}` : '-'}
+                      {readOnly ? '仅创建者可用' : meetingId ? `live_${meetingId.replace(/^m_/, '')}.${recordingExtension(unsavedAudio?.type || recordingMimeTypeRef.current)}` : '-'}
                     </span>
                   </div>
                 </div>
                 <div className="glass-card p-4 rounded-lg">
-                  <p className="secondary-text text-[11px] uppercase tracking-wider mb-1">会后转写引擎</p>
+                  <p className="secondary-text text-[11px] uppercase tracking-wider mb-1">转写引擎</p>
                   <div className="flex items-center gap-1.5 mt-1">
                     <span className="w-1.5 h-1.5 rounded-lg bg-emerald-500" />
                     <span className="text-sm font-medium">{engine}</span>
@@ -1495,7 +1611,7 @@ export default function RealtimePage() {
           <Dialog.Panel className="w-full max-w-md rounded-2xl border border-white/30 bg-white/95 shadow-2xl p-6">
             <Dialog.Title className="text-lg font-bold text-slate-800">保存并离开会议？</Dialog.Title>
             <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-              {recording && '将停止录音。'}保存成功后自动离开，录音将由{engine}转写。
+              {recording && '将停止录音。'}保存成功后自动离开。{savedHint}
             </p>
             <div className="mt-6 flex items-center justify-end gap-3">
               <button

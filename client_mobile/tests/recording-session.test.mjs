@@ -4,7 +4,11 @@ import test from 'node:test'
 import vm from 'node:vm'
 
 import * as protocol from '../src/utils/folioProtocol.js'
-import { cloudConsentText, recognitionDefaults, recognitionPayload, recordsWithoutStreaming } from '../src/utils/recognition.js'
+import {
+  canRetryFromFile, canSelectCloud, cloudConsentText, cloudRealtimeConsentText, isCloudLiveMeeting,
+  recognitionDefaults, recognitionPayload, recognitionReady, recordsWithoutStreaming,
+  selectRecognitionEngine, setRealtimeTranscription,
+} from '../src/utils/recognition.js'
 import { buildMeetingTarget, meetingMatchesTab } from '../src/utils/meeting.js'
 
 test('local streaming honors both the box policy and the per-meeting switch', () => {
@@ -49,7 +53,8 @@ function harness(detail = { realtimeTranscription: false }) {
   const events = []
   const storage = new Map()
   const timers = new Map()
-  const socket = {}
+  const socket = { sent: [] }
+  const deadlines = new Map()
   const fs = {
     open: ({ success }) => success({ fd: '1' }),
     close: ({ success }) => success({}),
@@ -63,13 +68,17 @@ function harness(detail = { realtimeTranscription: false }) {
   let now = 100000
   const ctx = {
     ...protocol,
-    recordsWithoutStreaming,
+    recordsWithoutStreaming, isCloudLiveMeeting,
     console: { info() {} },
     Date: class extends Date { static now() { return now } },
     setInterval(fn, ms) { timers.set(ms, fn); return ms },
     clearInterval(id) { timers.delete(id) },
-    setTimeout(fn, ms) { if (ms === 240) fn(); return ms },
-    clearTimeout() {},
+    setTimeout(fn, ms) {
+      if (ms === 240) fn()
+      else deadlines.set(fn, ms)
+      return fn
+    },
+    clearTimeout(id) { deadlines.delete(id) },
     wx: { env: { USER_DATA_PATH: 'wxfile://usr' }, getFileSystemManager: () => fs },
     uni: {
       setStorageSync: (key, value) => storage.set(key, value),
@@ -80,7 +89,12 @@ function harness(detail = { realtimeTranscription: false }) {
         return {
           onOpen(fn) { socket.open = fn }, onClose(fn) { socket.close = fn },
           onMessage(fn) { socket.message = fn }, onError(fn) { socket.error = fn },
-          close() { events.push('close') }, send() { events.push('send') },
+          close() { events.push('close') },
+          send({ data, fail }) {
+            events.push('send')
+            socket.sent.push(typeof data === 'string' ? JSON.parse(data).type : new Uint8Array(data)[0])
+            if (socket.fail) fail()
+          },
         }
       },
     },
@@ -94,6 +108,7 @@ function harness(detail = { realtimeTranscription: false }) {
     ensureRealtime: async () => events.push('prewarm'),
     getFocusSegments: async () => [], getTranscripts: async () => [], getKeywords: async () => [],
     buildRealtimeWsUrl: () => 'no-network',
+    stripBufferOverlappingCommitted: (value) => value,
     LIVE_DRAFT_TRIM_INTERVAL_MS: 2000,
     backgroundKeepAlive: { start() {}, stop() {} },
     folioBleManager: {
@@ -111,13 +126,14 @@ function harness(detail = { realtimeTranscription: false }) {
     for (const [key, getter] of Object.entries(page.computed)) {
       Object.defineProperty(app, key, { get: getter.bind(app) })
     }
+    app.$nextTick = (fn) => fn()
     return app
   }
-  return { instance, ctx, events, storage, timers, socket, fs, tick(ms) { now += ms } }
+  return { instance, ctx, events, storage, timers, deadlines, socket, fs, tick(ms) { now += ms } }
 }
 
 test('record-only uses only BLE and HTTP, renews every 45s, freezes the clock across a disconnect', async () => {
-  const { instance, events, timers, tick } = harness({ recognitionEngine: 'volcengine', realtimeTranscription: true })
+  const { instance, events, timers, tick } = harness({ recognitionEngine: 'volcengine', realtimeTranscription: false })
   const app = instance()
   await app.initSession()
   await app.handleStartRecording()
@@ -330,4 +346,268 @@ test('cloud upload recovery needs new consent, but retrying only end never resen
   await restored.retrySave()
   assert.equal(prompts, 2)
   assert.deepEqual(events.slice(-4), ['upload', 'end', 'unlink', 'detail'])
+})
+
+const liveOptions = {
+  realtimeAllowed: true,
+  realtimeDefault: false,
+  volcengineRealtimeAvailable: true,
+  volcengineAvailable: false,
+}
+const liveMeeting = {
+  sourceType: 'REALTIME',
+  recognitionEngine: 'volcengine',
+  realtimeTranscription: true,
+  cloudRealtimeConsent: true,
+  cloudFileFallback: false,
+}
+
+test('cloud realtime requires both capabilities and consent to the selected mode', () => {
+  for (const volcengineAvailable of [false, true]) {
+    const local = recognitionDefaults({ ...liveOptions, volcengineAvailable })
+    const cloud = selectRecognitionEngine({ ...local, cloudConsent: true }, 'volcengine', true)
+    assert.equal(cloud.cloudConsent, false)
+    const live = setRealtimeTranscription({ ...cloud, cloudConsent: true }, true)
+    assert.equal(live.cloudConsent, false)
+    assert.equal(recognitionReady(live, true), false)
+    const agreed = { ...live, cloudConsent: true }
+    assert.deepEqual(recognitionPayload(agreed, true), {
+      recognitionEngine: 'volcengine', realtimeTranscription: true,
+      cloudConsent: true, cloudRealtimeConsent: true, cloudFileFallback: volcengineAvailable,
+    })
+    const off = setRealtimeTranscription(agreed, false)
+    assert.equal(off.cloudConsent, false)
+    assert.equal(off.recognitionEngine, volcengineAvailable ? 'volcengine' : 'local')
+    assert.equal(off.realtimeTranscription, false)
+    assert.throws(() => recognitionPayload({ ...agreed, realtimeAllowed: false }, true))
+    assert.throws(() => recognitionPayload({ ...agreed, volcengineRealtimeAvailable: undefined }, true))
+    const back = selectRecognitionEngine(agreed, 'local', true)
+    assert.equal(back.cloudConsent, false)
+    assert.equal(recognitionPayload(back, true).cloudConsent, false)
+  }
+  assert.match(cloudRealtimeConsentText(true), /会后经临时中转发送完整录音补转/)
+  assert.match(cloudRealtimeConsentText(true), /自动标注.*已授权的云端声纹/)
+  assert.match(cloudRealtimeConsentText(false), /自动标注.*已授权的云端声纹/)
+  assert.match(cloudRealtimeConsentText(false), /不再补转/)
+  assert.match(cloudRealtimeConsentText(false), /会中将音频发送至火山引擎/)
+})
+
+test('stream-only access never grants file import, Folio offline sync or after-meeting retry', () => {
+  const options = { ...liveOptions, defaultEngine: 'volcengine' }
+  const live = recognitionDefaults(options, true)
+  assert.equal(live.realtimeTranscription, true)
+  assert.equal(live.recognitionEngine, 'volcengine')
+  assert.equal(canSelectCloud(live, false), false)
+  assert.equal(recognitionDefaults(options, false).recognitionEngine, 'local')
+  assert.throws(() => recognitionPayload({ ...live, cloudConsent: true }, false))
+  assert.equal(canRetryFromFile(liveMeeting), false)
+  assert.equal(canRetryFromFile({ ...liveMeeting, realtimeTranscription: false }), false)
+  assert.equal(canRetryFromFile({ ...liveMeeting, cloudFileFallback: true }), true)
+  assert.equal(canRetryFromFile({ ...liveMeeting, errorCode: 'CLOUD_LIVE_INCOMPLETE' }), false)
+  assert.equal(recordsWithoutStreaming({ recognitionEngine: 'volcengine' }), true)
+  assert.equal(recordsWithoutStreaming(liveMeeting), false)
+  assert.equal(recordsWithoutStreaming({ ...liveMeeting, status: 'RECORDING' }), true)
+  assert.equal(recordsWithoutStreaming({ ...liveMeeting, realtimeTranscription: false }), true)
+})
+
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve))
+const packet = (value) => new Uint8Array([value, 0, 0, 0]).buffer
+const message = (socket, type, data) => socket.message({ data: JSON.stringify({ type, data }) })
+
+test('cloud buffers BLE before device acknowledgement, drains tail then waits for session_closed before upload', async () => {
+  const { instance, events, socket, ctx, fs, deadlines } = harness(liveMeeting)
+  const app = instance()
+  await app.initSession()
+  assert.deepEqual(events, [])
+  ctx.folioBleManager.startRealtimeRecording = async () => app.handleFolioAudioChunk(packet(1))
+  ctx.folioBleManager.stopRealtimeRecording = async () => app.handleFolioAudioChunk(packet(3))
+  await app.handleStartRecording()
+  assert.equal(app.isRecording, true)
+  assert.deepEqual(events, ['ws'])
+  socket.open()
+  app.handleFolioAudioChunk(packet(2))
+  assert.deepEqual(socket.sent, ['start'])
+  message(socket, 'ready')
+  assert.deepEqual(socket.sent, ['start', 'audio_config', 1, 2])
+  const ending = app.finalizeMeetingAndLeave()
+  await nextTurn()
+  assert.equal(fs.size, 44 + 3 * 4)
+  assert.deepEqual(socket.sent, ['start', 'audio_config', 1, 2, 3, 'end'])
+  assert.equal(events.includes('upload'), false)
+  const lastLine = { id: 'last', content: '最后一句' }
+  message(socket, 'final_transcript', lastLine)
+  message(socket, 'final_transcript', lastLine)
+  assert.equal(app.transcripts.length, 1)
+  message(socket, 'session_closed')
+  socket.close()
+  await ending
+  assert.equal(app.cloudStreamFinished, true)
+  assert.equal(app.downgraded, false)
+  assert.equal(events.filter((event) => event === 'upload').length, 1)
+  assert.ok(events.indexOf('close') < events.indexOf('upload'))
+  assert.equal(events.includes('prewarm'), false)
+  assert.equal(deadlinesForStream(deadlines).length, 0)
+})
+
+function deadlinesForStream(deadlines) {
+  return [...deadlines.entries()].filter(([, delay]) => delay === 12000)
+}
+
+test('a short recording can finish before the cloud is ready without losing the only packet', async () => {
+  const { instance, socket, events } = harness(liveMeeting)
+  const app = instance()
+  await app.initSession()
+  await app.handleStartRecording()
+  app.handleFolioAudioChunk(packet(9))
+  const ending = app.finalizeMeetingAndLeave()
+  await nextTurn()
+  assert.equal(events.includes('upload'), false)
+  socket.open()
+  message(socket, 'ready')
+  assert.deepEqual(socket.sent, ['start', 'audio_config', 9, 'end'])
+  message(socket, 'session_closed')
+  await ending
+  assert.equal(app.meetingEnded, true)
+})
+
+test('end timeout, provider error and socket close still save once without requiring a registration retry', async () => {
+  for (const mode of ['timeout', 'error', 'close']) {
+    const { instance, socket, events, deadlines } = harness(liveMeeting)
+    const app = instance()
+    await app.initSession()
+    await app.handleStartRecording()
+    socket.open()
+    message(socket, 'ready')
+    app.handleFolioAudioChunk(packet(8))
+    const ending = app.finalizeMeetingAndLeave()
+    await nextTurn()
+    assert.deepEqual(socket.sent, ['start', 'audio_config', 8, 'end'])
+    const waiters = deadlinesForStream(deadlines)
+    assert.equal(waiters.length, 1)
+    if (mode === 'timeout') waiters[0][0]()
+    if (mode === 'error') message(socket, 'error')
+    if (mode === 'close') socket.close()
+    await ending
+    assert.equal(app.downgraded, true)
+    assert.equal(app.meetingEnded, true)
+    assert.equal(events.includes('register'), false)
+    assert.equal(events.filter((event) => event === 'upload').length, 1)
+    assert.equal(deadlinesForStream(deadlines).length, 0)
+  }
+})
+
+test('cloud connection failure at startup or while sending never stops BLE or reconnects to a local model', async () => {
+  for (const mode of ['startup', 'send']) {
+    const { instance, socket, events, deadlines } = harness(liveMeeting)
+    const app = instance()
+    await app.initSession()
+    await app.handleStartRecording()
+    if (mode === 'startup') {
+      app.handleFolioAudioChunk(packet(1))
+      deadlinesForStream(deadlines)[0][0]()
+    } else {
+      socket.open()
+      message(socket, 'ready')
+      socket.fail = true
+      app.handleFolioAudioChunk(packet(1))
+    }
+    assert.equal(app.recordOnly, true)
+    assert.equal(app.cloudFrames.length, 0)
+    assert.equal(app.isRecording, true)
+    app.handleFolioAudioChunk(packet(2))
+    await app.flushAudioWrites()
+    assert.equal(app.audioPayloadBytes, 8)
+    assert.equal(socket.sent.includes(2), false)
+    app.resyncConnectionsOnShow()
+    await app.finalizeMeetingAndLeave()
+    assert.equal(events.includes('prewarm'), false)
+    assert.equal(events.filter((event) => event === 'ws').length, 1)
+    assert.equal(events.filter((event) => event === 'upload').length, 1)
+  }
+})
+
+test('a confirmed stream is not reopened after a lost upload response', async () => {
+  const { instance, socket, ctx, events } = harness(liveMeeting)
+  const app = instance()
+  await app.initSession()
+  await app.handleStartRecording()
+  socket.open()
+  message(socket, 'ready')
+  app.handleFolioAudioChunk(packet(1))
+  const upload = ctx.uploadRealtimeAudio
+  ctx.uploadRealtimeAudio = async () => { throw new Error('offline') }
+  const ending = app.finalizeMeetingAndLeave()
+  await nextTurn()
+  message(socket, 'session_closed')
+  await ending
+  assert.equal(app.savePending, true)
+  const restored = instance()
+  ctx.uploadRealtimeAudio = upload
+  await restored.initSession()
+  await restored.retrySave()
+  assert.equal(restored.meetingEnded, true)
+  assert.equal(events.filter((event) => event === 'ws').length, 1)
+  assert.equal(socket.sent.filter((event) => event === 'end').length, 1)
+})
+
+test('local realtime still uploads before sending end and uses its original warm-up', async () => {
+  const { instance, events, socket } = harness({ realtimeTranscription: true })
+  const app = instance()
+  await app.initSession()
+  socket.open()
+  await app.handleStartRecording()
+  app.handleFolioAudioChunk(packet(12))
+  await app.finalizeMeetingAndLeave()
+  assert.deepEqual(socket.sent, ['start', 'audio_config', 12, 'end'])
+  assert.ok(events.indexOf('upload') < events.lastIndexOf('send'))
+  assert.equal(events.filter((event) => event === 'prewarm').length, 1)
+})
+
+test('denied BLE capture does not consume the only cloud websocket session', async () => {
+  const { instance, events, ctx } = harness(liveMeeting)
+  ctx.folioBleManager.startRealtimeRecording = async () => { throw new Error('device busy') }
+  const app = instance()
+  await app.initSession()
+  await app.handleStartRecording()
+  assert.equal(app.isRecording, false)
+  assert.deepEqual(events, [])
+})
+
+test('an incomplete stream without file authorization keeps the draft and refreshes playback without retranscribing', async () => {
+  const source = (await readFile(new URL('../src/pages/meeting/detail.vue', import.meta.url), 'utf8'))
+    .split('<script>')[1].split('</script>')[0]
+    .replace(/^import [\s\S]*? from '[^']+'\n/gm, '')
+    .replace('export default {', 'const page = {')
+  const events = []
+  const ctx = {
+    canRetryFromFile, formatOffsetMmSs: String, resolveApiUrl: String,
+    getMeetingDetail: async () => ({
+      ...liveMeeting, status: 'FAILED', errorCode: 'CLOUD_LIVE_INCOMPLETE',
+      audioUrl: 'original.ogg', transcripts: [{ content: '已记录的内容' }],
+    }),
+    getMeeting: async () => ({ audioUrl: 'converted.mp3' }),
+    startProcessing: async () => events.push('restart'),
+    uni: {
+      createInnerAudioContext() {
+        return {
+          onTimeUpdate() {}, onCanplay() {}, onEnded() {}, onError(fn) { this.fail = fn },
+          play() { events.push(this.src) }, destroy() {},
+        }
+      },
+    },
+  }
+  const page = vm.runInNewContext(source + '\npage', ctx)
+  const app = Object.assign(page.data(), page.methods, { meetingId: 'm_1' })
+  for (const [key, getter] of Object.entries(page.computed)) Object.defineProperty(app, key, { get: getter.bind(app) })
+  await app.loadDetail()
+  assert.equal(app.activeTab, 'transcript')
+  assert.equal(app.transcriptList[0].content, '已记录的内容')
+  assert.equal(app.canRetryProcessing, false)
+  assert.match(app.errorMsg, /回听/)
+  await app.retryProcessing()
+  app.innerAudioContext.fail()
+  assert.equal(app.audioLoadFailed, true)
+  await app.refreshAudio()
+  app.togglePlay()
+  assert.deepEqual(events, ['converted.mp3'])
 })

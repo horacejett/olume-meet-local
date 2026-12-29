@@ -61,10 +61,17 @@ export interface RecognitionOptions {
   realtimeAllowed: boolean
   realtimeDefault: boolean
   volcengineAvailable: boolean
+  volcengineRealtimeAvailable?: boolean
   defaultEngine: RecognitionEngine
 }
 
 export interface Meeting {
+  isOwner?: boolean
+  recordingId?: string
+  resumeOffsetMs?: number
+  cloudStreamFinalized?: boolean
+  cloudRealtimeConsent?: boolean
+  cloudFileFallback?: boolean
   realtimeTranscription?: boolean
   recognitionEngine?: RecognitionEngine
   id: string
@@ -314,9 +321,10 @@ export const meetingApi = {
     })
     return data
   },
-  async uploadRealtimeAudio(meetingId: string, file: File, durationSec = 0) {
+  async uploadRealtimeAudio(meetingId: string, files: File | File[], durationSec = 0, recordingId?: string) {
     const form = new FormData()
-    form.append('file', file)
+    for (const file of Array.isArray(files) ? files : [files]) form.append('file', file)
+    if (recordingId) form.append('recordingId', recordingId)
     form.append('durationSec', String(durationSec))
     const { data } = await api.post<{
       message: string
@@ -326,6 +334,7 @@ export const meetingApi = {
       queued?: boolean
       summaryEnqueued?: boolean
     }>(`/meetings/${meetingId}/upload-realtime-audio`, form, {
+      timeout: 660000,
       headers: { 'Content-Type': 'multipart/form-data' },
     })
     return data
@@ -354,8 +363,10 @@ export const meetingApi = {
     const { data } = await api.post<{ message: string; meeting: Meeting; queued?: boolean }>(`/meetings/${meetingId}/end`)
     return data
   },
-  async resume(meetingId: string) {
-    const { data } = await api.post<{ message: string; meeting: Meeting }>(`/meetings/${meetingId}/resume`)
+  async resume(meetingId: string, elapsedMs: number, recordingId?: string) {
+    const { data } = await api.post<{ meeting: Meeting }>(
+      `/meetings/${meetingId}/resume`, { elapsedMs, recordingId }, { timeout: 10000 },
+    )
     return data
   },
   async connectionStatus(meetingId: string) {

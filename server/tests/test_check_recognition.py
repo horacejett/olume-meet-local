@@ -153,3 +153,28 @@ def test_existing_qwen_adapter_sends_only_normalized_audio(monkeypatch, tmp_path
     assert wav in body and b"secret-" not in body
     assert sample.read_bytes() == wav + b"secret-metadata"
     assert ("样本转写通过" in report(capsys)) == (status == "success")
+
+
+def test_live_only_requires_no_delivery_or_file_credentials(monkeypatch, capsys):
+    from services import volc_stream
+    monkeypatch.setattr(volc_stream, "_client", lambda: object())
+    monkeypatch.setenv("VOLC_REALTIME_ENABLED", "1")
+    assert cli.main([]) == 1
+    report(capsys)
+    monkeypatch.setenv("VOLC_ASR_ENABLED", "1")
+    monkeypatch.setenv("VOLC_APP_ID", "secret-app")
+    monkeypatch.setenv("VOLC_VOICE_API_KEY", "secret-volc")
+    assert cli.main([]) == 0
+    out = report(capsys)
+    assert "火山实时转写静态检查通过" in out and "不能整场补转" in out
+    monkeypatch.setenv("SECRET_KEY", "secret-key" * 4)
+    monkeypatch.setenv("MEETING_RELAY_BASE_URL", "https://relay.example")
+    assert cli.main([]) == 0
+    assert "会后文件投递方式 relay" in report(capsys)
+    monkeypatch.setenv("REALTIME_TRANSCRIPTION_ALLOWED", "0")
+    assert cli.main([]) == 1
+    assert "实时总开关" in report(capsys)
+    monkeypatch.setenv("REALTIME_TRANSCRIPTION_ALLOWED", "1")
+    monkeypatch.setenv("VOLC_STREAM_RESOURCE", "secret-bad-resource")
+    assert cli.main([]) == 1
+    assert "VOLC_STREAM_RESOURCE" in report(capsys)

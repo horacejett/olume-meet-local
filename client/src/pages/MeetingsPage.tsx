@@ -22,6 +22,7 @@ function markMeetingVerified(meetingId: string) {
 type MeetingStatus = 'RECORDING' | 'INTERRUPTED' | 'FAILED' | 'PROCESSING' | 'QUEUED' | 'TRANSCRIBING' | 'COMPLETED'
 
 interface MeetingCard {
+  readOnly: boolean
   id: string
   title: string
   status: MeetingStatus
@@ -121,7 +122,7 @@ function mapMeetingToCard(row: Meeting): MeetingCard {
   const status = statusMap[row.status] || 'PROCESSING'
   const hrefMap: Record<MeetingStatus, string> = {
     RECORDING: '/transcript',
-    INTERRUPTED: '/interrupted',
+    INTERRUPTED: '/summary',
     FAILED: '/summary',
     PROCESSING: '/summary',
     QUEUED: '/summary',
@@ -134,6 +135,7 @@ function mapMeetingToCard(row: Meeting): MeetingCard {
 
   return {
     id: row.id,
+    readOnly: row.isOwner === false,
     title: row.title,
     status,
     href: `${hasFinishedRecording(row) ? hrefMap[status] : '/transcript'}?meetingId=${encodeURIComponent(row.id)}`,
@@ -531,7 +533,7 @@ export default function MeetingsPage() {
                       {!isVerified
                         ? '该会议已加密，请先验证密码。'
                         : meeting.status === 'RECORDING'
-                          ? '会议期间仅录音，结束后开始转写。'
+                          ? '会议正在录音，结束后可回听。'
                           : meeting.status === 'FAILED' && meeting.errorMessage
                           ? meeting.errorMessage
                           : hoverSummary ?? '加载中...'}
@@ -547,13 +549,14 @@ export default function MeetingsPage() {
                         }
                       }}
                     >
-                      {meeting.href.startsWith('/transcript') ? '进入会议' : '查看'}
+                      {meeting.readOnly ? '只读查看' : meeting.href.startsWith('/transcript') ? '进入会议' : '查看'}
                     </button>
-                    <button
+                    {!meeting.readOnly && <button
                       type="button"
                       className="card-hover-action"
                       onClick={async () => {
                         try {
+                          if (!window.confirm(`确认删除会议「${meeting.title}」？删除后将无法继续录音或恢复本场会议。`)) return
                           await meetingApi.remove(meeting.id)
                           setMeetings((old) => old.filter((item) => item.id !== meeting.id))
                           setTotal((old) => Math.max(0, old - 1))
@@ -564,7 +567,7 @@ export default function MeetingsPage() {
                       }}
                     >
                       删除
-                    </button>
+                    </button>}
                   </div>
                 </div>
               </div>

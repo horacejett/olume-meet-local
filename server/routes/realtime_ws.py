@@ -1,4 +1,7 @@
-"""Realtime WebSocket: FunASR paraformer-zh-streaming + cam++ + ForcedAligner.
+"""Realtime WebSocket for the local pipeline or an explicitly authorized cloud stream.
+
+The cloud path follows olume-meet@b53e100 routes/realtime_ws.py. It streams
+incremental bytes, commits upstream utterances and skips local enrichment.
 
 Architecture (2026-05-13 Phase 1: 流式 ASR 主链路改为 FunASR)
 ------------
@@ -20,6 +23,7 @@ Architecture (2026-05-13 Phase 1: 流式 ASR 主链路改为 FunASR)
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -38,6 +42,8 @@ from models.meeting_keyword import MeetingKeyword
 from models.meeting_speaker import MeetingSpeaker
 from models.focus_segment import FocusSegment
 from models.transcript_segment import TranscriptSegment
+from services import volc_stream, volcengine
+from services.recognition import audio_lock
 from services.focus_boundary import update_meeting_transcript_highlights
 from services.forced_aligner import (
     align_segments_timestamps,
@@ -224,6 +230,9 @@ def _initial_speaker_registry(meeting_id: int) -> list[MeetingSpeaker]:
     )
 
 
+CAPTURE_IDLE_SECONDS = 45
+
+
 # ── WebSocket endpoint ───────────────────────────────────────────────────────
 
 def _finish_stream_if_live(meeting_id: int, status: str) -> None:
@@ -231,9 +240,12 @@ def _finish_stream_if_live(meeting_id: int, status: str) -> None:
     # A conditional UPDATE cannot overwrite the worker's more recent state.
     Meeting.query.filter(
         Meeting.id == meeting_id, Meeting.status == 'TRANSCRIBING',
-        Meeting.ended_at.is_(None), Meeting.recording_digest.is_(None),
+        Meeting.ended_at.is_(None), Meeting.recording_digest.is_(None), Meeting.cloud_stream_digest.is_(None),
         Meeting.realtime_transcription.is_not(False),
-    ).update({Meeting.status: status}, synchronize_session=False)
+    ).update({
+        Meeting.status: status,
+        Meeting.connection_status: "INTERRUPTED" if status in ("INTERRUPTED", "FAILED") else "CONNECTED",
+    }, synchronize_session=False)
     db.session.commit()
 
 
@@ -250,12 +262,15 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
         ws.send(json.dumps({"type": "error", "message": "会议ID非法"}))
         return
     # A client cannot bypass the saved mode or reopen a completed recording.
-    with CAPTURE_LOCK:
+    with audio_lock(pk), CAPTURE_LOCK:
         meeting = Meeting.query.filter_by(id=pk, user_id=user_id).first()
         if not meeting:
             ws.send(json.dumps({"type": "error", "message": "会议不存在"}))
             return
-        if not meeting.live_transcription or meeting.ended_at or meeting.recording_digest:
+        uses_cloud_asr = meeting.recognition_engine == "volcengine"
+        resuming = meeting.status == "PAUSED" and meeting.resume_offset_ms is not None
+        if (not meeting.live_transcription or meeting.ended_at or meeting.recording_digest
+                or meeting.cloud_stream_digest or (uses_cloud_asr and meeting.status != "CREATED" and not resuming)):
             ws.send(json.dumps({"type": "error", "code": "REALTIME_DISABLED",
                                 "message": "本场会议不接受实时转写"}))
             return
@@ -267,8 +282,8 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
                 "message": guard.get("message") or MEETING_IN_PROGRESS_MESSAGE,
             }, ensure_ascii=False))
             return
-        acquired_realtime_slot = True
         meeting.status = "TRANSCRIBING"
+        meeting.connection_status = "CONNECTED"
         meeting.started_at = meeting.started_at or now_china()
         db.session.commit()
 
@@ -298,7 +313,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
     # ── State ──
     chunk_count = 0
     total_audio_bytes = 0
-    base_offset_ms = _latest_end_ms(meeting.id)
+    base_offset_ms = max(_latest_end_ms(meeting.id), int(meeting.resume_offset_ms or 0))
     stream_offset_ms: int = base_offset_ms
     session_ended = False
     policy_checked_at = time.monotonic()
@@ -309,6 +324,8 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
         "bits_per_sample": 16,
     }
 
+    cloud_digest = hashlib.sha256() if uses_cloud_asr else None
+    cloud_speakers: dict[tuple[str, str | None], MeetingSpeaker] = {}
     all_raw_audio = bytearray()
     asr_processed_ms: int = 0
     # 上次实际提交 submit 的 monotonic 秒，用于"墙钟最小间隔"节流（见 asr_min_submit_interval_ms）。
@@ -328,13 +345,14 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
     # Enrichment pipeline
     enrich_future: Future | None = None
     pending_enrich: list[dict[str, Any]] = []
-    pending_chunk_key = 0
+    pending_chunk_key = int(db.session.query(db.func.max(TranscriptSegment.source_chunk_key))
+                            .filter_by(meeting_id=pk).scalar() or 0) if resuming else 0
     canonical_speaker_registry = _initial_speaker_registry(meeting.id)
 
     # Voiceprint auto-labeling: 加载全局声纹档案（跨账号共享）；
     # 当会议所属用户的 ``VoiceprintSetting.auto_label_enabled=False`` 时返回空列表。
     # ``profile_assigned_ids`` 用于避免把同一个档案绑定到多个 canonical speaker。
-    speaker_profiles: list[ProfileState] = load_profiles_for_user(meeting.user_id)
+    speaker_profiles: list[ProfileState] = [] if uses_cloud_asr else load_profiles_for_user(meeting.user_id)
     profile_assigned_ids: set[int] = set()
     profile_bound_speaker_ids: dict[int, str] = {}
 
@@ -363,17 +381,24 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
     latest_row = _latest_transcript_row(meeting.id)
     current_open_row_id: int | None = int(latest_row.id) if latest_row else None
 
-    ready_elapsed_ms = int(_meeting_elapsed_ms(meeting))
+    ready_elapsed_ms = base_offset_ms if resuming else int(_meeting_elapsed_ms(meeting))
     session_clock_origin = time.monotonic()
 
-    # ── 建立 FunASR streaming 长连接 ──
-    asr_session = FunASRStreamingSession(
-        token_queue=asr_queue,
-        base_offset_ms=base_offset_ms,
-        audio_stream_config=audio_stream_config,
+    session_options = dict(
+        token_queue=asr_queue, base_offset_ms=base_offset_ms, audio_stream_config=audio_stream_config,
     )
-    if not asr_session.start():
-        logger.warning("[ASR] FunASR streaming 连接失败 meeting=%d", meeting.id)
+    try:
+        if uses_cloud_asr:
+            cloud_profiles = volcengine._registered_profiles(user_id)
+            asr_session = volc_stream.DoubaoStreamingSession(**session_options, profiles=cloud_profiles)
+        else:
+            asr_session = FunASRStreamingSession(**session_options)
+        started = asr_session.start()
+    except Exception:
+        db.session.rollback()
+        started = False
+    if not started:
+        logger.warning("[ASR] streaming 连接失败 meeting=%d", pk)
         try:
             ws.send(json.dumps({
                 "type": "error",
@@ -381,28 +406,16 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
             }, ensure_ascii=False))
         except Exception:
             pass
-        _finish_stream_if_live(meeting.id, "FAILED")
-        asr_submit_executor.shutdown(wait=False, cancel_futures=True)
-        if acquired_realtime_slot:
-            finish_realtime_session(meeting.id)
+        try:
+            _finish_stream_if_live(pk, "FAILED")
+        finally:
+            finish_realtime_session(pk)
+            executor.shutdown(wait=False, cancel_futures=True)
+            asr_submit_executor.shutdown(wait=False, cancel_futures=True)
+            optimize_executor.shutdown(wait=False, cancel_futures=True)
+            if asr_session is not None:
+                asr_session.close()
         return
-
-    # ── Ready ──
-    ws.send(json.dumps({
-        "type": "ready",
-        "meetingId": meeting.to_dict()["id"],
-        "status": meeting.status,
-        "meetingElapsedMs": ready_elapsed_ms,
-        "sessionBaseOffsetMs": int(base_offset_ms),
-        "activeFocusSegment": active_focus.to_dict() if active_focus else None,
-        "registeredSpeakers": [
-            item.to_dict()
-            for item in sorted(
-                [row for row in canonical_speaker_registry if not row.merged_into_speaker_id],
-                key=lambda row: _speaker_sort_key(row.speaker_id),
-            )
-        ],
-    }, ensure_ascii=False))
 
     # ── Internal helpers (closures over handler state) ───────────────────────
 
@@ -1190,10 +1203,10 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
     def _publish_keywords(*, ws_open: bool = True):
         rows = (
             TranscriptSegment.query.filter_by(meeting_id=meeting.id)
-            .order_by(TranscriptSegment.offset_ms.asc(), TranscriptSegment.id.asc())
-            .all()
+            .order_by(TranscriptSegment.offset_ms.desc(), TranscriptSegment.id.desc())
+            .limit(30).all()
         )
-        content_rows = [row.content for row in rows[-30:]]
+        content_rows = [row.content for row in reversed(rows)]
         meeting.keywords.delete()
         keywords = build_keywords(content_rows, limit=8)
         for kw in keywords:
@@ -1314,7 +1327,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
         except Exception:
             pass
         refine_state = (getattr(meeting, "refine_status", None) or "").upper()
-        if not meeting.live_transcription or meeting.recording_digest or refine_state in ("PENDING", "RUNNING", "COMPLETED"):
+        if not meeting.live_transcription or meeting.recording_digest or meeting.cloud_stream_digest or refine_state in ("PENDING", "RUNNING", "COMPLETED"):
             if segments_to_commit:
                 logger.warning(
                     "[Realtime-guard] meeting=%d refine_status=%s, drop %d in-flight transcript pieces",
@@ -1324,7 +1337,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
         committed_any = False
         for piece in segments_to_commit:
             content = str(piece.get("content") or "").strip()
-            if len(content) < 2:
+            if not content or (not uses_cloud_asr and len(content) < 2):
                 continue
             piece_speaker_id = str(piece.get("speaker_id") or "").strip()
             piece_speaker = str(piece.get("speaker") or "").strip()
@@ -1333,7 +1346,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
             ):
                 continue
 
-            if piece_speaker_id and piece_speaker_id != "pending":
+            if not uses_cloud_asr and piece_speaker_id and piece_speaker_id != "pending":
                 existing_row = _find_existing_row_for_chunk(piece)
                 if existing_row is not None:
                     # 复用 existing_row 时，整段会被覆盖；用补标点后的版本写入，
@@ -1368,7 +1381,9 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
                             ws_open = False
                     continue
 
-            open_row = _load_open_row()
+            open_row = None if uses_cloud_asr else _load_open_row()
+            if resuming and open_row and int(open_row.start_ms or 0) < base_offset_ms:
+                open_row = None  # no overlap removal or rewriting across a recording interruption
             has_boundary_between = False
             if open_row is not None:
                 has_boundary_between = _has_focus_boundary_between(
@@ -1376,7 +1391,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
                     int(piece.get("start_ms") or 0),
                 )
 
-            if can_append_transcript(
+            if not uses_cloud_asr and can_append_transcript(
                 open_row,
                 piece,
                 merge_max_gap_ms=merge_max_gap_ms,
@@ -1438,9 +1453,11 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
             # 新开一行前补标点：让前端列表的每一条 final_transcript 自带分句，
             # 避免长段无标点导致 can_append_transcript 后续判断失准。
             # 再做一次标点归一化：去掉 Qwen 重转 / 标点恢复在卡片开头留下的悬空标点。
-            content = normalize_punctuation(punctuate_if_needed(content))
+            if not uses_cloud_asr:
+                content = normalize_punctuation(punctuate_if_needed(content))
 
             row = TranscriptSegment(
+                source="volcengine_live" if uses_cloud_asr else None,
                 meeting_id=meeting.id,
                 speaker=piece.get("speaker"),
                 speaker_id=piece.get("speaker_id"),
@@ -1466,14 +1483,58 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
                     ws.send(json.dumps({
                         "type": "final_transcript",
                         "data": row.to_dict(),
-                        "updateSource": "funasr_final",
+                        "updateSource": "volcengine_final" if uses_cloud_asr else "funasr_final",
                     }, ensure_ascii=False))
                 except Exception:
                     ws_open = False
 
-        if committed_any:
+        if committed_any and not uses_cloud_asr:
             _trigger_optimize()
         return committed_any
+
+    def _check_cloud_policy():
+        db.session.refresh(meeting)
+        if (not meeting.live_transcription or meeting.user_id != user_id or meeting.status != "TRANSCRIBING"
+                or meeting.ended_at or meeting.recording_digest or meeting.cloud_stream_digest):
+            raise RuntimeError("实时转写已停止")
+
+    def _commit_cloud(item, text, start, end, ws_open):
+        nonlocal kw_counter
+        # The response can contain a cluster (including zero) or an opaque
+        # registered alias. Never render the remote value as a person's name.
+        raw = item.get("cloud_speaker")
+        remote = str(raw) if raw is not None else ""
+        display = None
+        with audio_lock(pk):
+            _check_cloud_policy()
+            for profile_id, (alias, _) in cloud_profiles.items():
+                if remote == alias:
+                    current = volcengine._registered_profiles(user_id).get(profile_id)
+                    if current and current[0] == alias:
+                        display = current[1]
+                    break
+            key = (remote, display)
+            speaker = cloud_speakers.get(key)
+            if speaker is None:
+                speaker = _create_canonical_speaker(item)
+                if display:
+                    speaker.display_name = display
+                cloud_speakers[key] = speaker
+            else:
+                _update_canonical_speaker(speaker, item)
+            parts, _ = split_segment_by_boundaries(
+                {"content": text, "start_ms": start, "end_ms": end,
+                 "speaker_id": speaker.speaker_id, "speaker": speaker.display_name},
+                _focus_boundary_points(start, end), alignment=item.get("alignment"),
+            )
+            for piece in parts:
+                piece["offset_ms"] = piece["start_ms"]
+                piece["is_highlight"] = _range_is_highlight(piece["start_ms"], piece["end_ms"])
+            if not _commit_segments(parts, ws_open=ws_open):
+                raise RuntimeError("实时文字未保存")
+            kw_counter += 1
+            if kw_counter % 2 == 0:
+                _publish_keywords(ws_open=ws_open)
 
     def _drain_asr(*, ws_open: bool = True) -> bool:
         """Pop items from the ASR streaming queue; return True if a final arrived.
@@ -1503,7 +1564,9 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
                 text = str(item.get("text") or "").strip()
                 s_ms = int(item.get("start_ms", 0))
                 e_ms = int(item.get("end_ms", s_ms))
-                if text and len(text) >= 2:
+                if uses_cloud_asr and text:
+                    _commit_cloud(item, text, s_ms, max(e_ms, s_ms), ws_open)
+                elif text and len(text) >= 2:
                     pending_chunk_key += 1
                     pending_enrich.append({
                         "chunk_key": pending_chunk_key,
@@ -1947,19 +2010,60 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
         return False
 
     try:
+        if uses_cloud_asr:
+            _check_cloud_policy()
+        # ── Ready ──
+        ws.send(json.dumps({
+            "type": "ready",
+            "meetingId": meeting.to_dict()["id"],
+            "status": meeting.status,
+            "meetingElapsedMs": ready_elapsed_ms,
+            "sessionBaseOffsetMs": int(base_offset_ms),
+            "activeFocusSegment": active_focus.to_dict() if active_focus else None,
+            "registeredSpeakers": [
+                item.to_dict()
+                for item in sorted(
+                    [row for row in canonical_speaker_registry if not row.merged_into_speaker_id],
+                    key=lambda row: _speaker_sort_key(row.speaker_id),
+                )
+            ],
+        }, ensure_ascii=False))
+
+        last_packet_at = time.monotonic()
         while True:
-            message = ws.receive()
-            if message is None:
+            # Poll both paths. A dead browser can leave a half-open TCP socket
+            # without ever sending a close frame. Audio or a ping renews it.
+            message = ws.receive(timeout=0.15 if uses_cloud_asr else 1.0)
+            now = time.monotonic()
+            if message is not None:
+                last_packet_at = now
+            elif not getattr(ws, "connected", False) or now - last_packet_at >= CAPTURE_IDLE_SECONDS:
                 break
+            if now - policy_checked_at >= 1:
+                policy_checked_at = now
+                if uses_cloud_asr:
+                    _check_cloud_policy()
+                else:
+                    db.session.refresh(meeting, attribute_names=["realtime_transcription", "ended_at"])
+                    if not meeting.live_transcription or meeting.ended_at:
+                        break
+            if uses_cloud_asr:
+                _drain_asr()
+                if not _check_asr_session_alive():
+                    break
+            if message is None:
+                continue
 
             if isinstance(message, (bytes, bytearray, memoryview)):
                 if not isinstance(message, bytes):
                     message = bytes(message)
-                if time.monotonic() - policy_checked_at >= 1:
-                    policy_checked_at = time.monotonic()
-                    db.session.refresh(meeting, attribute_names=["realtime_transcription", "ended_at"])
-                    if not meeting.live_transcription or meeting.ended_at:
-                        break
+                if uses_cloud_asr:
+                    asr_session.submit_chunk(message)
+                    cloud_digest.update(message)
+                    stream_offset_ms = base_offset_ms + asr_session.get_last_processed_pcm_ms()
+                    chunk_count += 1
+                    total_audio_bytes += len(message)
+                    continue
                 chunk_count += 1
                 total_audio_bytes += len(message)
                 all_raw_audio.extend(message)
@@ -2008,6 +2112,25 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
                     if asr_session is not None:
                         asr_session.update_audio_stream_config(audio_stream_config)
                 elif ev == "end":
+                    if uses_cloud_asr:
+                        _check_cloud_policy()
+                        confirmed = asr_session.flush_final()
+                        _drain_asr()
+                        # Record success before the ACK. If the ACK is lost the
+                        # later HTTP upload still verifies this exact recording.
+                        with audio_lock(pk):
+                            _check_cloud_policy()
+                            if not (confirmed and total_audio_bytes and kw_counter):
+                                raise RuntimeError("未收到完整的火山实时稿")
+                            if kw_counter % 2:
+                                _publish_keywords()
+                            meeting.cloud_stream_digest = cloud_digest.hexdigest()
+                            meeting.status = "PAUSED"
+                            db.session.commit()
+                        session_ended = True
+                        ws.send(json.dumps({"type": "session_closed", "audioBytes": total_audio_bytes,
+                                            "chunkCount": chunk_count}))
+                        break
                     session_ended = True
                     # Final ASR pass：必须覆盖"end 信令到达瞬间还没被推送的累积音频"。
                     # 旧实现 `if done(): _trigger_asr()` 在上一轮还在跑时跳过本次触发，
@@ -2047,56 +2170,54 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
 
     except ConnectionClosed:
         logger.info("WebSocket 连接关闭 meeting_id=%s", meeting.id)
-    finally:
-        # Try a final drain + overwrite before shutting down
+    except Exception as exc:
+        if not uses_cloud_asr:
+            raise
+        db.session.rollback()
+        logger.warning("[ASR] 火山实时转写中断 meeting=%d (%s)", pk, type(exc).__name__)
         try:
-            if asr_submit_future is not None and not asr_submit_future.done():
-                try:
-                    asr_submit_future.result(timeout=15)
-                except Exception:
-                    pass
-            if asr_session is not None and not session_ended:
-                # 异常断开路径（用户关网页 / WS 网络抖断）：先补推一次累积音频，
-                # 再 flush_final。原实现只 flush_final 不发 PCM，会丢断开瞬间
-                # 已收到但未推送的最后 1-12 秒音频对应文本。
-                try:
-                    if asr_session.is_alive():
-                        _trigger_asr(force=True)
-                        if asr_submit_future is not None and not asr_submit_future.done():
-                            try:
-                                asr_submit_future.result(timeout=15)
-                            except Exception:
-                                pass
-                except Exception as exc:
-                    logger.info("[Cleanup] 异常断线补推 PCM 失败: %s", exc)
-                try:
-                    asr_session.flush_final(total_audio_ms_hint=asr_processed_ms)
-                except Exception:
-                    pass
-            _drain_asr(ws_open=False)
-            _flush_pending_at_session_end(ws_open=False)
-            _schedule_batch_optimize(_load_open_row())
-            if optimize_future is None:
-                _trigger_optimize()
-            # finally 路径用更短的总时限，避免客户端异常断线时一直阻塞；
-            # 完不成的 job 会被强制丢弃，会议状态才能正常推进到 PAUSED/COMPLETED。
-            _force_drain_optimize_until_empty(ws_open=False, total_timeout=60.0, per_job_timeout=20.0)
+            ws.send(json.dumps({"type": "error", "code": "CLOUD_LIVE_INCOMPLETE",
+                                "message": "火山实时稿未完整确认，请继续保存录音"}, ensure_ascii=False))
         except Exception:
-            logger.info("[Cleanup] 最终 drain/overwrite 异常", exc_info=True)
+            pass
+    finally:
+        # Do not hold the single capture slot for a minutes-long local
+        # inference after a crash. The saved recording will be transcribed
+        # in full. A normal end still drains the existing local pipeline.
+        if not uses_cloud_asr and session_ended:
+            try:
+                _drain_asr(ws_open=False)
+                _flush_pending_at_session_end(ws_open=False)
+                _schedule_batch_optimize(_load_open_row())
+                if optimize_future is None:
+                    _trigger_optimize()
+                # finally 路径用更短的总时限，避免客户端异常断线时一直阻塞；
+                # 完不成的 job 会被强制丢弃，会议状态才能正常推进到 PAUSED/COMPLETED。
+                _force_drain_optimize_until_empty(ws_open=False, total_timeout=60.0, per_job_timeout=20.0)
+            except Exception:
+                logger.info("[Cleanup] 最终 drain/overwrite 异常", exc_info=True)
         if asr_session is not None:
             try:
                 asr_session.close()
             except Exception:
                 pass
+        if uses_cloud_asr and not session_ended:
+            # Keep already confirmed utterances even if the client disconnected
+            # while receive() was blocked. Closing the upstream comes first.
+            try:
+                _drain_asr(ws_open=False)
+            except Exception:
+                db.session.rollback()
         executor.shutdown(wait=False, cancel_futures=True)
         asr_submit_executor.shutdown(wait=False, cancel_futures=True)
         optimize_executor.shutdown(wait=False, cancel_futures=True)
-        if acquired_realtime_slot:
-            finish_realtime_session(meeting.id)
-        # Only a persisted upload owns post-processing. A closed socket alone
-        # is neither proof that audio was saved nor a request for a summary.
-        try:
-            _finish_stream_if_live(meeting.id, "PAUSED" if session_ended else "INTERRUPTED")
-        except Exception:
-            db.session.rollback()
-            logger.warning("会议状态更新失败 meeting_id=%s", pk)
+        # A closed socket is not proof of upload. Publish the state before
+        # releasing the slot, so a new connection cannot inherit stale cleanup.
+        with audio_lock(pk), CAPTURE_LOCK:
+            try:
+                _finish_stream_if_live(pk, "PAUSED" if session_ended else "INTERRUPTED")
+            except Exception:
+                db.session.rollback()
+                logger.warning("会议状态更新失败 meeting_id=%s", pk)
+            finally:
+                finish_realtime_session(pk)

@@ -179,6 +179,8 @@ def _archive_ended_realtime_paused_meetings(db):
             Meeting.query
             .filter(Meeting.source_type == 'REALTIME')
             .filter(Meeting.status == 'PAUSED')
+            .filter(Meeting.cloud_stream_digest.is_(None), Meeting.resume_offset_ms.is_(None))
+            .filter(db.or_(Meeting.recording_id.is_(None), Meeting.recording_digest.isnot(None)))
             .filter(db.or_(Meeting.error_code.is_(None), Meeting.error_code != 'AUDIO_UPLOAD_INCOMPLETE'))
             .filter(
                 (Meeting.ended_at.isnot(None)) |
@@ -319,9 +321,14 @@ def _ensure_legacy_columns(db):
             "recognition_engine": "VARCHAR(16) DEFAULT 'local'",
             "realtime_transcription": "BOOLEAN",
             "recording_heartbeat": "DATETIME",
+            "recording_id": "VARCHAR(36)",
+            "resume_offset_ms": "INTEGER",
             "recording_digest": "VARCHAR(64)",
             "cloud_app_id": "VARCHAR(128)",
             "cloud_request_id": "VARCHAR(64)",
+            "cloud_realtime_consent": "BOOLEAN DEFAULT 0",
+            "cloud_file_fallback": "BOOLEAN DEFAULT 0",
+            "cloud_stream_digest": "VARCHAR(64)",
         },
         "speaker_profiles": {
             "cloud_speak_id": "VARCHAR(128)",

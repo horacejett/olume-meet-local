@@ -20,9 +20,15 @@ class Meeting(db.Model):
     recognition_engine = db.Column(db.String(16), default='local')
     realtime_transcription = db.Column(db.Boolean, nullable=True)
     recording_heartbeat = db.Column(db.DateTime, nullable=True)
+    recording_id = db.Column(db.String(36), nullable=True)  # browser cache identity across reused integer IDs
+    resume_offset_ms = db.Column(db.Integer, nullable=True)
     recording_digest = db.Column(db.String(64), nullable=True)
     cloud_app_id = db.Column(db.String(128), nullable=True)
     cloud_request_id = db.Column(db.String(64), nullable=True)
+    cloud_realtime_consent = db.Column(db.Boolean, default=False, nullable=True)
+    cloud_file_fallback = db.Column(db.Boolean, default=False, nullable=True)
+    # Only set after the provider has acknowledged the tail and final rows are committed.
+    cloud_stream_digest = db.Column(db.String(64), nullable=True)
     audio_file_name = db.Column(db.String(512), nullable=True)
     audio_url = db.Column(db.String(1024), nullable=True)
     audio_duration_sec = db.Column(db.Integer, default=0)
@@ -52,10 +58,8 @@ class Meeting(db.Model):
     
     @property
     def live_transcription(self):
-        # Older rows predate the meeting-level switch.
-        from services.recognition import realtime_allowed
-        return (self.source_type == 'REALTIME' and self.realtime_transcription is not False
-                and self.recognition_engine != 'volcengine' and realtime_allowed())
+        from services.recognition import can_stream
+        return can_stream(self)
 
     def set_password(self, password: str):
         self.password_hash = generate_password_hash(password)
@@ -76,6 +80,11 @@ class Meeting(db.Model):
             'taskType': self.task_type,
             'recognitionEngine': self.recognition_engine or 'local',
             'realtimeTranscription': self.live_transcription,
+            'cloudRealtimeConsent': bool(self.cloud_realtime_consent),
+            'recordingId': self.recording_id,
+            'resumeOffsetMs': self.resume_offset_ms,
+            'cloudStreamFinalized': bool(self.cloud_stream_digest),
+            'cloudFileFallback': bool(self.cloud_file_fallback),
             'audioFileName': self.audio_file_name,
             'audioUrl': signed_meeting_audio(self.audio_url, self.id),
             'audioDurationSec': self.audio_duration_sec,

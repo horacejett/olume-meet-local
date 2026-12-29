@@ -62,6 +62,9 @@
         <view v-if="errorMsg" class="error-hint">
           <text class="error-hint-text">{{ errorMsg }}</text>
         </view>
+        <button v-if="audioLoadFailed" class="processing-retry" :disabled="audioRefreshing" @tap="refreshAudio">
+          {{ audioRefreshing ? '正在获取录音…' : '录音暂不可播放，点按刷新' }}
+        </button>
         <button v-if="canRetryProcessing" class="processing-retry" :disabled="retrying" @tap="retryProcessing">
           {{ retrying ? '正在提交…' : (meeting.recognitionEngine === 'volcengine' ? '重试火山引擎转写' : '重试本地转写') }}
         </button>
@@ -427,6 +430,7 @@
 
 <script>
 import {
+  getMeeting,
   getMeetingDetail,
   getProcessingStatus,
   startProcessing,
@@ -438,7 +442,7 @@ import {
   updateSummary,
 } from '@/api/meeting'
 import { formatOffsetMmSs, buildSpeakerDisplayMap, speakerDisplayName, parseMeetingDate } from '@/utils/meeting'
-import { confirmCloudRecognition } from '@/utils/recognition'
+import { canRetryFromFile, confirmCloudRecognition } from '@/utils/recognition'
 import { resolveApiUrl } from '@/utils/request'
 
 function listToText(list) {
@@ -474,6 +478,8 @@ export default {
       wordExporting: false,
       loading: false,
       retrying: false,
+      audioLoadFailed: false,
+      audioRefreshing: false,
       saving: false,
       pushingTodos: false,
       editing: false,
@@ -562,7 +568,7 @@ export default {
       return this.meeting.status === 'FAILED' || this.meeting.status === 'UPLOADED'
     },
     canRetryProcessing() {
-      return this.processingFailed && !!this.meeting.audioUrl && !String(this.meetingId).startsWith('guest-')
+      return this.processingFailed && canRetryFromFile(this.meeting) && !!this.meeting.audioUrl && !String(this.meetingId).startsWith('guest-')
     },
     isExportReady() {
       if (!this.meetingId) return false
@@ -735,6 +741,11 @@ export default {
 
     setProcessingFailure(status) {
       this.statusText = ''
+      if (status.errorCode === 'CLOUD_LIVE_INCOMPLETE') {
+        if (this.prevMeetingStatus !== status.status) this.activeTab = 'transcript'
+        this.errorMsg = status.errorMessage || '实时转写未完整确认，本场未授权会后补转。已保留录音和已有文字，可在下方回听。'
+        return
+      }
       this.errorMsg = status.errorMessage || (status.status === 'UPLOADED' ? '录音已保存，尚未开始转写。' : '转写失败，请检查服务状态。')
     },
 
@@ -753,6 +764,8 @@ export default {
         if (this.processingFailed) this.setProcessingFailure(detail)
         this.transcriptList = detail.transcripts || []
         this.segments = detail.focusSegments || []
+        if (this.meeting.audioUrl) this.initAudioPlayer(this.meeting.audioUrl)
+        if (detail.errorCode === 'CLOUD_LIVE_INCOMPLETE') return
         const [allSummary, focusSummary] = await Promise.all([
           getSummary(this.meetingId, 'all'),
           getSummary(this.meetingId, 'focus'),
@@ -761,9 +774,6 @@ export default {
         this.focusSummary = focusSummary || { topic: '', conclusions: [], decisions: [], todos: [] }
         this.resetSelectedTodos()
         this.syncDraftFromActiveSummary()
-        if (this.meeting.audioUrl) {
-          this.initAudioPlayer(this.meeting.audioUrl)
-        }
       } catch (e) {
         this.errorMsg = e.message || '加载纪要失败'
       } finally {
@@ -771,7 +781,24 @@ export default {
       }
     },
 
+    async refreshAudio() {
+      if (this.audioRefreshing || !this.meetingId) return
+      this.audioRefreshing = true
+      try {
+        // 后台转码完成后，原始 Folio 容器会替换为可播放格式，并签发新的回听地址。
+        const current = await getMeeting(this.meetingId)
+        if (!current.audioUrl) throw new Error('录音尚未就绪，请稍后重试')
+        this.meeting.audioUrl = resolveApiUrl(current.audioUrl)
+        this.initAudioPlayer(this.meeting.audioUrl)
+      } catch (error) {
+        uni.showToast({ title: error.message || '录音刷新失败，请稍后重试', icon: 'none' })
+      } finally {
+        this.audioRefreshing = false
+      }
+    },
+
     initAudioPlayer(url) {
+      this.audioLoadFailed = false
       if (this.innerAudioContext) {
         this.innerAudioContext.destroy()
       }
@@ -794,11 +821,10 @@ export default {
         this.focusPlayingSegmentId = ''
         this.focusPlayEndTime = null
       })
-      ctx.onError((err) => {
+      ctx.onError(() => {
+        if (url !== this.meeting.audioUrl) return
         this.isPlaying = false
-        // 暴露真实错误：常见为音频格式不被 InnerAudioContext 支持（如裸 aac）
-        // 或下载域名未配置（downloadFile 合法域名）。
-        console.error('[detail] innerAudio error', { src: ctx.src, errMsg: err && err.errMsg, errCode: err && err.errCode })
+        this.audioLoadFailed = true
       })
       this.innerAudioContext = ctx
       this.totalDuration = this.meeting.audioDurationSec || 0
@@ -844,6 +870,7 @@ export default {
           // keep meeting.status/summaryStatus in sync so reactive UI (export button) updates
           if (this.meeting && typeof this.meeting === 'object') {
             if (status.status) this.meeting.status = status.status
+            this.meeting.errorCode = status.errorCode
             if (status.summaryStatus) this.meeting.summaryStatus = status.summaryStatus
           }
           if (this.processingFailed) {

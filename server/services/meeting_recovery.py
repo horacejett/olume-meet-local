@@ -112,6 +112,16 @@ def recover_orphaned_inflight_meetings() -> int:
     )
     marked = 0
     for meeting in rows:
+        # A browser session lost on restart has no server-side job to retry.
+        # Keep the same meeting accessible to its original local backup.
+        if (meeting.source_type == "REALTIME" and meeting.status == "TRANSCRIBING"
+                and not meeting.ended_at and not meeting.recording_digest and not meeting_has_audio_files(meeting)):
+            meeting.status = "INTERRUPTED"
+            meeting.connection_status = "INTERRUPTED"
+            meeting.error_code = AUDIO_UPLOAD_INCOMPLETE_CODE
+            meeting.error_message = "会议连接已中断，请在原浏览器或设备继续录音或补传"
+            marked += 1
+            continue
         if meeting.status in ("QUEUED", "PROCESSING", "TRANSCRIBING"):
             meeting.status = "FAILED"
             meeting.processing_progress = 0
@@ -128,5 +138,5 @@ def recover_orphaned_inflight_meetings() -> int:
         marked += 1
     if marked:
         db.session.commit()
-        _logger.info("已将 %d 条排队/处理中会议标记为 FAILED，解除对新建会议的阻塞", marked)
+        _logger.info("已回收 %d 条失去连接的会议或任务，解除对新建会议的阻塞", marked)
     return marked

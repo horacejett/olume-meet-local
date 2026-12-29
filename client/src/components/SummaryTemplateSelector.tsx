@@ -109,7 +109,7 @@ export default function SummaryTemplateSelector({
 
   if (loading || error || templates.length === 0) {
     return (
-      <div className="space-y-4 max-w-2xl mx-auto">
+      <div className="space-y-3 max-w-2xl mx-auto">
         {before}
         <p className="rounded-xl bg-white border border-dashed border-slate-200 p-3 text-xs text-slate-600">
           {loading ? '总结模板加载中…' : error || '暂无启用模板，将使用系统默认总结规则。'}

@@ -91,6 +91,7 @@ def test_policy_legacy_defaults_and_disabled_socket(session, monkeypatch):
     monkeypatch.setenv("REALTIME_TRANSCRIPTION_ALLOWED", "0")
     options = s.client.get(ROOT + "/recognition-options", headers=s.headers[0]).json
     assert options == dict(realtimeAllowed=False, realtimeDefault=False, volcengineAvailable=True,
+                           volcengineRealtimeAvailable=False,
                            defaultEngine="volcengine")
     assert not s.detail(key)["realtimeTranscription"]
     assert s.client.post("/api/models/realtime/ensure", headers=s.headers[0]).status_code == 403
@@ -324,7 +325,9 @@ def test_existing_sqlite_upgrade_is_repeatable(session):
         with db.engine.begin() as conn:
             for table, columns in {
                 "meetings": ("realtime_transcription", "recognition_engine", "cloud_app_id",
-                             "cloud_request_id", "recording_digest", "recording_heartbeat"),
+                             "cloud_request_id", "recording_digest", "recording_heartbeat",
+                             "cloud_realtime_consent", "cloud_file_fallback", "cloud_stream_digest",
+                             "recording_id", "resume_offset_ms"),
                 "speaker_profiles": ("cloud_app_id", "cloud_speak_id", "cloud_alias"),
             }.items():
                 for col in columns:
@@ -461,3 +464,429 @@ def test_upload_while_live_socket_still_draining_cannot_finalize_partial_text(se
     assert s.upload(key).json["offlineTriggered"]
     s.queue.assert_called_once()
     s.summary.assert_not_called()
+
+
+LIVE = dict(**CLOUD, realtimeTranscription=True, cloudRealtimeConsent=True)
+
+
+def run_stream(s, key, frames=(), *, owner=0, lose_ack=False):
+    """Exercise the real Flask-Sock handler without opening a listening port."""
+    from simple_websocket.errors import ConnectionClosed
+
+    messages = []
+    pending = iter(frames)
+
+    class Socket:
+        connected = True
+
+        def receive(self, timeout=None):
+            frame = next(pending, None)
+            if frame is None:
+                raise ConnectionClosed()
+            if callable(frame):
+                return frame()
+            return json.dumps(frame) if isinstance(frame, dict) else frame
+
+        def send(self, data):
+            event = json.loads(data)
+            if lose_ack and event["type"] == "session_closed":
+                raise ConnectionClosed()
+            messages.append(event)
+
+    with s.app.test_request_context("/?token=" + s.headers[owner]["Authorization"].split()[1]):
+        s.app.view_functions["__flask_sock.ws_meeting_realtime"].__wrapped__(Socket(), key[1:])
+    assert not worker.has_active_realtime_session()
+    return messages
+
+
+@pytest.fixture
+def live(session, monkeypatch):
+    s = session
+    s.stream = Mock()
+    s.stream.start.return_value = s.stream.is_alive.return_value = s.stream.flush_final.return_value = True
+    s.stream.get_last_processed_pcm_ms.return_value = 1500
+    s.profiles = {"opaque": ("vp_alias", "林工")}
+    s.speakers = [0, "vp_alias", "不可信姓名", 0]
+    s.audio = []
+
+    def connect(**kw):
+        assert kw["profiles"] == s.profiles
+        base = kw["base_offset_ms"]
+        initial = len(s.audio)
+        def submit(data):
+            i = len(s.audio) - initial
+            s.audio.append(data)
+            kw["token_queue"].put({"type": "partial", "text": "未定稿"})
+            kw["token_queue"].put({"type": "complete", "text": "确认内容。", "cloud_speaker": s.speakers[i],
+                                   "start_ms": base + i * 1000, "end_ms": base + i * 1000 + 900})
+
+        def flush():
+            kw["token_queue"].put({"type": "complete", "text": "好", "cloud_speaker": 0,
+                                   "start_ms": base + (len(s.audio) - initial) * 1000,
+                                   "end_ms": base + (len(s.audio) - initial) * 1000 + 500})
+            return s.stream.flush_final.return_value
+
+        s.stream.submit_chunk.side_effect = submit
+        s.stream.flush_final.side_effect = flush
+        return s.stream
+
+    s.connect = Mock(side_effect=connect)
+    monkeypatch.setattr(realtime_ws.volc_stream, "is_ready", lambda: True)
+    monkeypatch.setattr(realtime_ws.volc_stream, "DoubaoStreamingSession", s.connect)
+    monkeypatch.setattr(volc, "_registered_profiles", lambda owner: dict(s.profiles) if owner == 1 else {})
+    for name in ("FunASRStreamingSession", "load_profiles_for_user", "call_forced_aligner", "punctuate_if_needed"):
+        monkeypatch.setattr(realtime_ws, name, lambda *a, **k: pytest.fail("unexpected local ASR"))
+    return s
+
+
+def test_live_separate_permissions_and_app_binding(live, monkeypatch):
+    s = live
+    s.ready.return_value = False
+    options = s.client.get(ROOT + "/recognition-options", headers=s.headers[0]).json
+    assert options["volcengineRealtimeAvailable"] and not options["volcengineAvailable"]
+    for extra in (CLOUD, {**LIVE, "cloudConsent": False}, {**LIVE, "cloudRealtimeConsent": "true"},
+                  {**LIVE, "cloudFileFallback": True}, {**LIVE, "cloudFileFallback": "false"}):
+        assert s.post("", dict(title="x", sourceType="REALTIME", **extra)).status_code == 400
+    assert s.post("", dict(title="x", sourceType="UPLOAD", **LIVE)).status_code == 400
+    key = s.create(**LIVE)
+    assert "error" == run_stream(s, key, owner=1)[0]["type"]
+    assert s.client.put(ROOT + key, headers=s.headers[0], json={"cloudFileFallback": True}).status_code == 400
+    assert s.detail(key)["cloudRealtimeConsent"] and not s.detail(key)["cloudFileFallback"]
+    monkeypatch.setenv("VOLC_APP_ID", "another")
+    assert run_stream(s, key)[0]["code"] == "REALTIME_DISABLED"
+    monkeypatch.setenv("VOLC_APP_ID", "app-test")
+    monkeypatch.setenv("REALTIME_TRANSCRIPTION_ALLOWED", "0")
+    assert not s.detail(key)["realtimeTranscription"]
+    assert run_stream(s, key)[0]["code"] == "REALTIME_DISABLED"
+    s.ready.return_value = True
+    monkeypatch.setenv("REALTIME_TRANSCRIPTION_ALLOWED", "1")
+    for payload in [CLOUD, dict(**CLOUD, realtimeTranscription=False)]:
+        assert run_stream(s, s.create(**payload))[0]["code"] == "REALTIME_DISABLED"
+    s.connect.assert_not_called()
+
+
+@pytest.mark.parametrize("only,lose_ack,wav", [(True, False, True), (False, True, False), (False, False, False)])
+def test_live_success_without_second_recognition(live, monkeypatch, only, lose_ack, wav):
+    s = live
+    monkeypatch.setenv("REALTIME_REFINE_ENABLED", "1")
+    key = s.create(**LIVE, cloudFileFallback=not wav, taskType="TRANSCRIPT_ONLY" if only else "REALTIME_SUMMARY")
+    data = AUDIO
+    if wav:
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as out:
+            out.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+            out.writeframes(AUDIO)
+        data = buf.getvalue()
+    frames = [{"type": "start", "format": "pcm_s16le" if wav else "webm"},
+              AUDIO[:801], lambda: None, AUDIO[801:2000], AUDIO[2000:3000], AUDIO[3000:], {"type": "end"}]
+    replies = run_stream(s, key, frames, lose_ack=lose_ack)
+    assert replies[0]["type"] == "ready" and all(r["type"] != "error" for r in replies), replies
+    assert any(r["type"] == "partial_transcript" for r in replies)
+    assert (replies[-1]["type"] == "session_closed") != lose_ack
+    rows = [r["data"] for r in replies if r["type"] == "final_transcript"]
+    assert rows[-1]["content"] == "好"
+    assert [r["speaker"] for r in rows] == ["甲", "林工", "丙", "甲", "甲"]
+    assert "未定稿" not in [r["content"] for r in rows]
+    assert all(r["source"] == "volcengine_live" for r in rows)
+    assert b"".join(s.audio) == AUDIO
+    s.stream.flush_final.assert_called_once()
+    s.stream.close.assert_called_once()
+    assert s.detail(key)["status"] == "PAUSED"
+    with s.app.app_context():
+        _recover_stale_meeting_jobs(db)
+    assert run_stream(s, key)[0]["code"] == "REALTIME_DISABLED"
+    assert s.post(key + "/start-recording").status_code == 409
+    res = s.upload(key, data)
+    assert res.status_code == 201 and not res.json["offlineTriggered"]
+    assert s.upload(key, data).json["duplicate"]
+    assert s.post(key + "/end").json["meeting"]["status"] == "COMPLETED"
+    assert len(s.detail(key)["transcripts"]) == 5
+    assert s.summary.call_count == (0 if only else 1)
+    s.queue.assert_not_called()
+    s.local.assert_not_called()
+    s.cloud.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", ["disconnect", "timeout", "mismatch", "start", "empty"])
+@pytest.mark.parametrize("fallback", [False, True])
+def test_live_incomplete_recording_saved_and_fallback_requires_consent(live, failure, fallback):
+    s = live
+    key = s.create(**LIVE, cloudFileFallback=fallback)
+    s.stream.start.return_value = failure != "start"
+    s.stream.flush_final.return_value = failure != "timeout"
+    frames = [] if failure == "empty" else [AUDIO[:1000] if failure == "mismatch" else AUDIO]
+    if failure != "disconnect":
+        frames.append({"type": "end"})
+    replies = run_stream(s, key, frames)
+    if failure == "disconnect":
+        s.stream.flush_final.assert_not_called()
+    if failure != "mismatch":
+        assert replies[-1]["type"] != "session_closed"
+        assert s.post(key + "/start-recording").status_code == 200
+        assert not s.detail(key)["realtimeTranscription"]
+    assert s.upload(key).status_code == 201
+    assert s.upload(key).json["duplicate"]
+    assert s.post(key + "/end").status_code == 200
+    saved = s.detail(key)
+    assert s.client.get(saved["audioUrl"]).data == AUDIO
+    if fallback:
+        s.queue.assert_called_once()
+        worker._run_offline_processing(s.app, 1)
+        s.cloud.assert_called_once()
+        assert s.detail(key)["status"] == "COMPLETED"
+    else:
+        assert saved["status"] == "FAILED" and saved["errorCode"] == "CLOUD_LIVE_INCOMPLETE"
+        for path in ["/start-processing", "/refine"]:
+            assert s.post(key + path).status_code == 409
+        s.queue.assert_not_called()
+        s.cloud.assert_not_called()
+        if failure in ("disconnect", "timeout"):
+            assert saved["transcripts"][0]["content"] == "确认内容。"
+    s.local.assert_not_called()
+    s.summary.assert_not_called()
+
+
+def test_live_revoked_alias_no_longer_assigns_names(live):
+    s = live
+    key = s.create(**LIVE)
+    s.speakers = ["vp_alias", "vp_alias"]
+
+    def revoke():
+        s.profiles.clear()
+        return AUDIO[4000:]
+
+    replies = run_stream(s, key, [AUDIO[:4000], lambda: None, revoke, {"type": "end"}])
+    assert replies[-1]["type"] == "session_closed"
+    assert [r["speaker"] for r in s.detail(key)["transcripts"]][:2] == ["林工", "乙"]
+
+
+def test_live_stream_protocol_through_meeting_and_summary(session, monkeypatch):
+    """Keep the real adapter, combined with the real WS handler, SQLite and local worker."""
+    from tests.fixtures.volc_socket import MockSocket, packet
+    from services import volc_stream
+
+    s = session
+    s.ready.return_value = False
+    monkeypatch.setenv("VOLC_ASR_ENABLED", "1")
+    monkeypatch.setenv("VOLC_REALTIME_ENABLED", "1")
+    monkeypatch.setenv("VOLC_VOICE_API_KEY", "fake-key")
+    monkeypatch.setenv("VOLC_STREAM_RESOURCE", "volc.seedasr.sauc.duration")
+    peer = MockSocket()
+    peer.final = packet({"result": {"utterances": [
+        {"text": "第一段发言", "start_time": 0, "end_time": 500, "definite": True, "additions": {"speaker": 0}},
+        {"text": "确认", "start_time": 500, "end_time": 950, "additions": {"speaker": 1}},
+    ]}}, last=True)
+    monkeypatch.setattr(volc_stream, "_client", lambda: SimpleNamespace(
+        create_connection=lambda *args, **kwargs: peer, WebSocketTimeoutException=TimeoutError,
+    ))
+    monkeypatch.setattr(volc_stream.shutil, "which", lambda name: "mock-ffmpeg")
+    pcm = bytes(32000)
+    key = s.create(**LIVE)
+    replies = run_stream(s, key, [
+        {"type": "start"}, {"type": "audio_config", "format": "pcm_s16le", "sampleRate": 16000},
+        pcm[:16000], {"type": "start_focus", "segmentCode": "f", "clientOffsetMs": 250},
+        pcm[16000:], {"type": "end_focus", "segmentCode": "f", "clientOffsetMs": 500},
+        {"type": "end"},
+    ])
+    assert replies[-1]["type"] == "session_closed", replies
+    assert peer.audio() == pcm and peer.closed
+    assert s.upload(key, pcm).json["summaryEnqueued"]
+    s.summary.assert_called_once()
+    worker._run_summary_generation(s.app, 1)
+    s.summarize.assert_called_once()
+    saved = s.detail(key)
+    rows = saved["transcripts"]
+    assert "".join(row["content"] for row in rows) == "第一段发言确认"
+    assert [row["isHighlight"] for row in rows] == [False, True, False]
+    assert [row["speaker"] for row in rows] == ["甲", "甲", "乙"]
+    assert [row["startMs"] for row in rows] == [0, 250, 500]
+    s.queue.assert_not_called()
+    s.cloud.assert_not_called()
+    s.local.assert_not_called()
+
+
+def test_live_late_final_cannot_overwrite_saved_audio(live):
+    s = live
+    key = s.create(**LIVE, cloudFileFallback=True)
+
+    def upload_first():
+        with s.app.app_context():
+            assert s.upload(key).status_code == 201
+        return json.dumps({"type": "end"})
+
+    messages = run_stream(s, key, [AUDIO, lambda: None, upload_first])
+    assert messages[-1]["type"] == "error"
+    s.stream.flush_final.assert_not_called()
+    s.queue.assert_called_once()
+    assert s.detail(key)["status"] == "TRANSCRIBING"
+    assert len(s.detail(key)["transcripts"]) == 1
+    worker._run_offline_processing(s.app, 1)
+    assert s.detail(key)["status"] == "COMPLETED"
+    s.cloud.assert_called_once()
+
+
+def upload_recordings(s, key, parts, recording_id):
+    return s.client.post(ROOT + key + "/upload-realtime-audio", headers=s.headers[0], data={
+        "file": [(io.BytesIO(clip), name) for name, clip in parts],
+        "durationSec": "999", "recordingId": recording_id,
+    })
+
+
+def test_resume_record_only_same_identity_closes_focus_and_blocks_other_owners(session):
+    s = session
+    key = s.create(realtimeTranscription=False)
+    original = s.detail(key)
+    assert original["isOwner"] and UUID(original["recordingId"])
+    assert not s.client.get(ROOT + key, headers=s.headers[1]).json["isOwner"]
+    assert s.post(key + "/start-recording").status_code == 200
+    assert s.post(key + "/focus-segments", {"segmentId": "focus", "startOffsetMs": 500}).status_code == 201
+    assert s.client.delete(ROOT + key, headers=s.headers[0]).status_code == 409
+    assert s.client.delete(ROOT + key, headers=s.headers[1]).status_code == 404
+    assert s.post(key + "/resume", owner=1).status_code == 404
+    assert s.post(key + "/resume", {"recordingId": "unrelated"}).status_code == 409
+    for value in (True, -1, "123", None, 43200001):
+        assert s.post(key + "/resume", {"elapsedMs": value}).status_code == 400
+    for elapsed in (1000, 1000, 2400):
+        reply = s.post(key + "/resume", {
+            "elapsedMs": elapsed, "recordingId": original["recordingId"], **LIVE,
+        })
+        assert reply.status_code == 200
+        meeting = reply.json["meeting"]
+        assert meeting["status"] == "RECORDING" and not meeting["realtimeTranscription"]
+        assert meeting["recognitionEngine"] == "local"
+        assert meeting["resumeOffsetMs"] == elapsed
+        assert s.post(key + "/recording-heartbeat").status_code == 200
+    assert s.detail(key)["focusSegments"][0]["endOffsetMs"] == 1000
+    assert run_stream(s, key)[0]["code"] == "REALTIME_DISABLED"
+    assert upload_recordings(s, key, [("clip.wav", AUDIO)], "wrong").status_code == 409
+    assert s.upload(key).status_code == 201
+    assert s.post(key + "/resume").status_code == 409
+    s.queue.assert_called_once()
+
+
+@pytest.mark.parametrize("engine", ["local", "cloud", "live-only"])
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="requires FFmpeg")
+def test_resume_after_browser_crash_merges_real_containers_once(live, tmp_path, engine):
+    from tests.test_recording_join import _clip, _samples, _tone
+    from app import _archive_ended_realtime_paused_meetings
+    s = live
+    parts = [(name, _clip(tmp_path / name, fmt, hz).read_bytes())
+             for name, fmt, hz in [("a.webm", "webm", 400), ("b.mp4", "fragmented", 800)]]
+    cloud = engine != "local"
+    key = s.create(**LIVE, cloudFileFallback=engine == "cloud") if cloud else s.create(realtimeTranscription=False)
+    rid = s.detail(key)["recordingId"]
+    if cloud:
+        replies = run_stream(s, key, [parts[0][1], lambda: None])
+        assert replies[0]["type"] == "ready"
+        assert s.detail(key)["status"] == "INTERRUPTED"
+        assert run_stream(s, key)[0]["code"] == "REALTIME_DISABLED"
+    else:
+        s.post(key + "/start-recording")
+    reply = s.post(key + "/resume", {"recordingId": rid, "elapsedMs": 1000})
+    assert reply.status_code == 200 and reply.json["meeting"]["id"] == key[1:]
+    if cloud:
+        assert not worker.has_active_realtime_session()
+        replies = run_stream(s, key, [parts[1][1], {"type": "end"}])
+        assert replies[0]["sessionBaseOffsetMs"] == replies[0]["meetingElapsedMs"] == 1000
+        assert replies[-1]["type"] == "session_closed"
+        assert s.audio == [part[1] for part in parts]  # no replay of the original audio
+        assert [r["startMs"] for r in s.detail(key)["transcripts"]] == [0, 1000, 2000]
+        assert s.detail(key)["cloudStreamFinalized"]
+        assert s.post(key + "/resume").status_code == 409
+        with s.app.app_context():
+            db.session.get(Meeting, 1).updated_at = now_china() - timedelta(hours=3)
+            db.session.commit()
+            _archive_ended_realtime_paused_meetings(db)
+        assert s.detail(key)["status"] == "PAUSED"
+    reply = upload_recordings(s, key, parts, rid)
+    assert reply.status_code == 201, reply.json
+    assert upload_recordings(s, key, parts, rid).json["duplicate"]
+    assert upload_recordings(s, key, parts[::-1], rid).status_code == 409
+    assert s.post(key + "/end").status_code == 200
+    data = s.detail(key)
+    assert len(data["audioFiles"]) == 1 and data["audioDurationSec"] == 2
+    output = tmp_path / "joined.webm"
+    output.write_bytes(s.client.get(data["audioUrl"]).data)
+    samples = _samples(output)
+    assert _tone(samples, 0) == pytest.approx(400, abs=5)
+    assert _tone(samples, 48000) == pytest.approx(800, abs=5)
+    if engine == "live-only":
+        assert data["errorCode"] == "CLOUD_LIVE_INCOMPLETE"
+        s.queue.assert_not_called()
+        assert len(data["transcripts"]) == 3
+    else:
+        s.queue.assert_called_once()
+        worker._run_offline_processing(s.app, 1)
+        assert s.detail(key)["status"] == "COMPLETED"
+        assert s.cloud.call_count == int(cloud)
+        assert s.local.call_count == int(not cloud)
+
+
+def test_invalid_recovery_never_publishes_partial_audio(session):
+    s = session
+    key = s.create(realtimeTranscription=False)
+    rid = s.detail(key)["recordingId"]
+    for parts, code in [([("a.webm", b"x")] * 33, 400), ([("a.webm", b"bad"), ("b.ogg", b"")], 400),
+                        ([("a.webm", b"no header"), ("b.ogg", b"oops")], 422)]:
+        assert upload_recordings(s, key, parts, rid).status_code == code
+    assert not s.detail(key)["audioFiles"]
+    s.queue.assert_not_called()
+    assert s.upload(key).status_code == 201
+
+
+def test_resume_after_idle_and_restart_respects_policy(live, monkeypatch):
+    s = live
+    key = s.create(**LIVE)
+    monkeypatch.setattr(realtime_ws, "CAPTURE_IDLE_SECONDS", 0)
+    run_stream(s, key, [AUDIO, lambda: None, {"type": "end"}])
+    assert s.detail(key)["status"] == "INTERRUPTED"
+    s.stream.flush_final.assert_not_called()
+    with s.app.app_context():
+        meeting = db.session.get(Meeting, 1)
+        meeting.status = "TRANSCRIBING"
+        db.session.commit()
+        assert worker.try_start_realtime_session(1)[0]
+    assert s.post(key + "/resume", {"elapsedMs": 200}).status_code == 409
+    worker.finish_realtime_session(1)
+    with s.app.app_context():
+        _recover_stale_meeting_jobs(db)
+    assert s.detail(key)["status"] == "INTERRUPTED"
+    assert s.post(key + "/resume", {"elapsedMs": 200}).json["meeting"]["resumeOffsetMs"] == 900
+    monkeypatch.setenv("REALTIME_TRANSCRIPTION_ALLOWED", "0")
+    restored = s.post(key + "/resume", {"elapsedMs": 1200}).json["meeting"]
+    assert restored["cloudRealtimeConsent"] and not restored["cloudFileFallback"]
+    assert not restored["realtimeTranscription"] and restored["status"] == "RECORDING"
+    assert run_stream(s, key)[0]["code"] == "REALTIME_DISABLED"
+    assert not s.upload(key).json["offlineTriggered"]
+    s.queue.assert_not_called()
+
+
+def test_local_live_resume_uses_audio_time_and_releases_slot_on_disconnect(session, monkeypatch):
+    from app import _archive_ended_realtime_paused_meetings
+    s = session
+    key = s.create(realtimeTranscription=True)
+    with s.app.app_context():
+        old = now_china() - timedelta(days=1)
+        meeting = db.session.get(Meeting, 1)
+        meeting.status = "PAUSED"
+        meeting.updated_at = meeting.started_at = old
+        meeting.transcript_count = 1
+        db.session.add(TranscriptSegment(meeting_id=1, content="开场发言", start_ms=0, end_ms=5000,
+                                         speaker="甲", speaker_id="spk_0", source_chunk_key=1))
+        db.session.commit()
+        _archive_ended_realtime_paused_meetings(db)
+        assert db.session.get(Meeting, 1).status == "PAUSED"
+    local = Mock()
+    local.return_value.start.return_value = True
+    monkeypatch.setattr(realtime_ws, "FunASRStreamingSession", local)
+    monkeypatch.setattr(realtime_ws.volc_stream, "DoubaoStreamingSession", lambda **kw: pytest.fail("cloud call"))
+    assert s.post(key + "/resume", {"elapsedMs": 7200}).json["meeting"]["status"] == "PAUSED"
+    events = run_stream(s, key, [{"type": "start"}, AUDIO])
+    assert events[0]["meetingElapsedMs"] == events[0]["sessionBaseOffsetMs"] == 7200
+    assert local.call_args.kwargs["base_offset_ms"] == 7200
+    local.return_value.close.assert_called_once()
+    assert s.detail(key)["status"] == "INTERRUPTED"
+    assert s.detail(key)["transcripts"][0]["content"] == "开场发言"
+    assert s.upload(key).json["offlineTriggered"]
+    s.queue.assert_called_once()
+    s.cloud.assert_not_called()

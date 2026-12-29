@@ -1,13 +1,12 @@
 """会议相关路由"""
-import hashlib
 import json
-import threading
 from functools import wraps
 from uuid import uuid4
 import logging
 import os
 import time
 from io import BytesIO
+from pathlib import Path
 from urllib.parse import unquote
 from werkzeug.utils import secure_filename
 from flask import abort, Blueprint, request, jsonify, current_app, send_file
@@ -33,7 +32,8 @@ from models.folio_offline_record import (
 from services.qa_history import sanitize_qa_history
 from services.focus_boundary import update_meeting_transcript_highlights
 from services.meeting_finalize import plan_meeting_finalize
-from services.recognition import meeting_choices, recognition_options, requested_engine
+from services.recognition import audio_lock, file_authorized, meeting_choices, recognition_options, requested_engine
+from services.recording_upload import recording_digests, store_recording
 from services import volcengine
 from services.meeting_recovery import (
     AUDIO_UPLOAD_INCOMPLETE_MESSAGE,
@@ -62,7 +62,7 @@ from services.summary_word_storage import (
 )
 from services.task_runner import (
     MEETING_IN_PROGRESS_ERROR_CODE,
-    CAPTURE_LOCK, recording_conflict, finish_realtime_session,
+    CAPTURE_LOCK, recording_conflict, finish_realtime_session, has_active_realtime_session,
     enqueue_offline_processing,
     enqueue_playback_conversion,
     enqueue_realtime_refine,
@@ -202,15 +202,10 @@ def _owned_meeting(meeting_id):
     return meeting
 
 
-# The app and its FIFO worker run in one process. Bound lock memory and keep
-# request serialization independent of the worker's longer inference lock.
-_AUDIO_LOCKS = [threading.RLock() for _ in range(128)]
-
-
 def _serialize_audio(fn):
     @wraps(fn)
     def guarded(meeting_id):
-        with _AUDIO_LOCKS[_normalize_meeting_pk(meeting_id) % len(_AUDIO_LOCKS)]:
+        with audio_lock(_normalize_meeting_pk(meeting_id)):
             return fn(meeting_id)
     return guarded
 
@@ -224,6 +219,7 @@ def _normalize_transcript_pk(transcript_id):
 
 def _meeting_brief_dict(meeting):
     data = meeting.to_dict()
+    data['isOwner'] = meeting.user_id == int(get_jwt_identity())
     audio_files = meeting.audio_files.order_by(AudioFile.created_at.desc()).all()
     data['audioFiles'] = [item.to_dict() for item in audio_files]
     if not data.get('audioDurationSec'):
@@ -343,7 +339,7 @@ def start_recording(meeting_id):
     """Start without an ASR socket, or continue recording after ASR fails."""
     with CAPTURE_LOCK:
         meeting = _owned_meeting(meeting_id)
-        if meeting.source_type != 'REALTIME' or meeting.ended_at or meeting.recording_digest:
+        if meeting.source_type != 'REALTIME' or meeting.ended_at or meeting.recording_digest or meeting.cloud_stream_digest:
             return jsonify(error='本场会议已结束或不支持现场录音'), 409
         if meeting.status not in ('RECORDING', 'CREATED', 'TRANSCRIBING', 'PAUSED', 'INTERRUPTED', 'FAILED'):
             return jsonify(error='当前会议状态不能开始录音'), 409
@@ -405,6 +401,7 @@ def create_meeting():
 
     meeting = Meeting(
         **choices,
+        recording_id=str(uuid4()) if source_type == 'REALTIME' else None,
         user_id=user_id,
         title=data['title'],
         description=data.get('description') or data.get('note'),
@@ -455,10 +452,12 @@ def update_meeting(meeting_id):
     if not data:
         return jsonify({'error': '请求体不能为空'}), 400
 
-    immutable = {'recognitionEngine', 'realtimeTranscription', 'cloudConsent'}
-    if meeting.recording_digest or (meeting.cloud_app_id and meeting_has_audio_files(meeting)):
+    immutable = {'recognitionEngine', 'realtimeTranscription', 'cloudConsent',
+                 'cloudRealtimeConsent', 'cloudFileFallback', 'cloudStreamDigest',
+                 'recordingId', 'resumeOffsetMs', 'cloudStreamFinalized'}
+    if meeting.recording_id or meeting.recording_digest or (meeting.cloud_app_id and meeting_has_audio_files(meeting)):
         immutable.update({'status', 'endedAt', 'errorCode', 'error_code', 'errorMessage', 'error_message'})
-    if meeting.cloud_app_id or meeting.recording_digest:
+    if meeting.recording_id or meeting.cloud_app_id or meeting.recording_digest:
         immutable.update({'sourceType', 'source_type', 'audioUrl', 'audio_url', 'audioFileName', 'audio_file_name'})
     if immutable.intersection(data):
         return jsonify(error='会议的识别模式和已保存的录音不能直接修改'), 400
@@ -526,9 +525,16 @@ def verify_meeting_password(meeting_id):
 
 @meetings_bp.route('/<meeting_id>', methods=['DELETE'])
 @jwt_required()
+@_serialize_audio
 def delete_meeting(meeting_id):
     """删除会议"""
+    recover_stale_recordings()
     meeting = _query_meeting(meeting_id)
+    if meeting.source_type == 'REALTIME' and not meeting.ended_at and not meeting.recording_digest:
+        if meeting.user_id != int(get_jwt_identity()):
+            abort(404)
+        if meeting.status in ('RECORDING', 'TRANSCRIBING'):
+            return jsonify(error='本场会议仍在录音，请先保存录音'), 409
     pk = meeting.id
     db.session.delete(meeting)
     db.session.commit()
@@ -605,7 +611,7 @@ def upload_audio(meeting_id):
     }), 201
 
 
-def _schedule_saved_audio(meeting, *, retry=False):
+def _schedule_saved_audio(meeting, *, retry=False, live_audio_matched=False):
     """Own the transition to post-processing exactly once per saved recording."""
     realtime = meeting.source_type == 'REALTIME'
     transcript_only = (meeting.task_type or '').upper() == 'TRANSCRIPT_ONLY'
@@ -616,6 +622,24 @@ def _schedule_saved_audio(meeting, *, retry=False):
     unfinished_live = realtime and meeting.status in ('TRANSCRIBING', 'INTERRUPTED', 'FAILED')
     need_asr = (retry or unfinished_live or not meeting.live_transcription or not has_text
                 or (_realtime_refine_enabled() and not transcript_only))
+    if realtime and meeting.resume_offset_ms is not None:
+        # Before a crash the last live utterance may have been only a draft.
+        need_asr = True
+    if meeting.cloud_realtime_consent:
+        # A verified stream already supplied the final transcript. Local refine
+        # preferences must never silently submit that audio a second time.
+        need_asr = not (live_audio_matched and has_text)
+        if need_asr and not file_authorized(meeting):
+            meeting.ended_at = meeting.ended_at or now_china()
+            meeting.recording_heartbeat = None
+            meeting.status = 'FAILED'
+            meeting.summary_status = 'IDLE'
+            meeting.processing_progress = 0
+            meeting.error_code = 'CLOUD_LIVE_INCOMPLETE'
+            meeting.error_message = '火山实时稿未完整确认，已保留录音和已有文字。本场未启用整场补转。'
+            db.session.commit()
+            enqueue_playback_conversion(current_app._get_current_object(), meeting.id)
+            return False, False, False
     plan = plan_meeting_finalize(
         meeting.source_type, True, retry_realtime_transcription=need_asr,
         transcript_only=transcript_only,
@@ -649,26 +673,34 @@ def upload_realtime_audio(meeting_id):
     meeting = _owned_meeting(meeting_id)
     if meeting.source_type != 'REALTIME':
         return jsonify(error='仅实时会议支持此上传方式'), 400
-    file = request.files.get('file')
-    if file is None:
+    if 'recordingId' in request.form and request.form['recordingId'] != meeting.recording_id:
+        return jsonify(error='录音与本次会议不符，请下载保留本机录音'), 409
+    files = request.files.getlist('file')
+    if not files:
         return jsonify(error='缺少录音文件'), 400
-    original_name, safe_name, ext = _parse_upload_audio_filename(_resolve_upload_filename(file))
-    if ext not in ALLOWED_AUDIO_EXT:
+    if len(files) > 32:
+        return jsonify(error='单场最多合并 32 段录音，请下载并保留每段录音'), 400
+    multi = len(files) > 1
+    names = [_parse_upload_audio_filename(f.filename if multi else _resolve_upload_filename(f)) for f in files]
+    extensions = [item[2] for item in names]
+    if any(ext not in ALLOWED_AUDIO_EXT for ext in extensions):
         return jsonify(error='不支持的文件格式'), 400
+    original_name, safe_name, ext = names[0]
+    mime_type = files[0].mimetype
+    if multi:
+        original_name = safe_name = f'meeting_{meeting.id}.webm'
+        mime_type = 'audio/webm'
     try:
         duration = max(0, int(request.form.get('durationSec') or 0))
     except ValueError:
         return jsonify(error='录音时长格式错误'), 400
 
-    digest = hashlib.sha256()
-    size = 0
-    for chunk in iter(lambda: file.stream.read(1024 * 1024), b''):
-        digest.update(chunk)
-        size += len(chunk)
-    if not size:
-        return jsonify(error='录音文件为空，请重新保存'), 400
+    try:
+        digest, pcm_digest = recording_digests(files, folio_wav=bool(meeting.cloud_stream_digest and ext == 'wav'))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
     if meeting.recording_digest:
-        if meeting.recording_digest != digest.hexdigest():
+        if meeting.recording_digest != digest:
             return jsonify(error='已保存另一份录音，请另存当前文件以免覆盖'), 409
         audio = meeting.audio_files.order_by(AudioFile.id.desc()).first()
         return jsonify(message='录音已保存', meeting=_meeting_brief_dict(meeting),
@@ -678,31 +710,35 @@ def upload_realtime_audio(meeting_id):
     stored_name = f'realtime_{meeting.id}_{uuid4().hex}_{safe_name}'
     object_key = f'meetings/{meeting.id}/realtime/{stored_name}'
     root = current_app.config['UPLOAD_DIR']
-    path = os.path.join(root, object_key)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    file.stream.seek(0)
     try:
-        file.save(path + '.part')
-        os.replace(path + '.part', path)
+        size, duration_ms = store_recording(files, extensions, Path(root) / object_key)
+        if duration_ms is not None:
+            duration = max(1, round(duration_ms / 1000))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 422
     except OSError:
-        if os.path.exists(path + '.part'):
-            os.remove(path + '.part')
         return jsonify(error='录音写入失败，请检查可用空间后重试'), 507
 
     audio = AudioFile(
         meeting_id=meeting.id, original_name=original_name, stored_name=stored_name,
-        file_path='/uploads/' + object_key, mime_type=file.mimetype,
+        file_path='/uploads/' + object_key, mime_type=mime_type,
         size_bytes=size, duration_sec=duration,
     )
     db.session.add(audio)
     meeting.audio_file_name = original_name
     meeting.audio_url = audio.file_path
     meeting.audio_duration_sec = duration
-    meeting.recording_digest = digest.hexdigest()
+    meeting.recording_digest = digest
+    if multi and meeting.resume_offset_ms is None:
+        # Even if a caller only saved the recovered parts, the last stream
+        # cannot attest to previous MediaRecorder sessions.
+        meeting.resume_offset_ms = 0
     # Normal offline jobs already convert after ASR. Avoid a long blocking
     # transcode here, especially on slow hardware and long meetings.
     _close_open_focus(meeting)
-    queued, offline, summary = _schedule_saved_audio(meeting)
+    matched = (not multi and meeting.resume_offset_ms is None and bool(meeting.cloud_stream_digest)
+               and meeting.cloud_stream_digest in (digest, pcm_digest))
+    queued, offline, summary = _schedule_saved_audio(meeting, live_audio_matched=matched)
     return jsonify(message='实时录音上传成功', meeting=_meeting_brief_dict(meeting),
                    audioFile=audio.to_dict(), queued=queued,
                    offlineTriggered=offline, summaryEnqueued=summary), 201
@@ -749,6 +785,8 @@ def start_processing(meeting_id):
             enqueue_summary_generation(current_app._get_current_object(), meeting.id)
             return jsonify(message='正在重新生成纪要', meeting=_meeting_brief_dict(meeting), queued=False)
         return jsonify(message='会议已处理', meeting=_meeting_brief_dict(meeting), queued=False)
+    if not file_authorized(meeting):
+        return jsonify(error='本场未授权整场补转，录音已保留', code='CLOUD_LIVE_INCOMPLETE'), 409
     queued_for_resource, _, _ = _schedule_saved_audio(meeting, retry=True)
     return jsonify({
         'message': '已加入队列，等待前序会议结束后自动处理' if queued_for_resource else '已开始解析',
@@ -787,24 +825,61 @@ def get_processing_status(meeting_id):
 
 @meetings_bp.route('/<meeting_id>/resume', methods=['POST'])
 @jwt_required()
+@_serialize_audio
 def resume_meeting(meeting_id):
-    """恢复会议"""
-    meeting = _query_meeting(meeting_id)
-    meeting.connection_status = 'CONNECTED'
-    if meeting.live_transcription and not meeting.ended_at and meeting.status in ('INTERRUPTED', 'FAILED'):
-        meeting.status = 'TRANSCRIBING'
-    db.session.commit()
-    return jsonify({'message': '会议已恢复', 'meeting': _meeting_brief_dict(meeting)})
+    """Resume the owner's capture, never a saved recording or an offline job.
+
+    Extends olume-meet@b53e100 /resume. Only a real socket may claim the
+    realtime slot. An interrupted request cannot leave a phantom ASR job.
+    """
+    payload = request.get_json(silent=True)
+    if payload is None:
+        payload = {}
+    elapsed = payload.get('elapsedMs', 0) if isinstance(payload, dict) else None
+    if type(elapsed) is not int or not 0 <= elapsed <= 12 * 3600 * 1000:
+        return jsonify(error='请检查已恢复的录音时长'), 400
+    with CAPTURE_LOCK:
+        meeting = _owned_meeting(meeting_id)
+        if 'recordingId' in payload and payload['recordingId'] != meeting.recording_id:
+            return jsonify(error='缓存与本场会议不符，请下载保留原录音'), 409
+        if (meeting.source_type != 'REALTIME' or meeting.ended_at or meeting.recording_digest
+                or meeting.cloud_stream_digest or meeting_has_audio_files(meeting)
+                or meeting.status not in ('CREATED', 'INTERRUPTED', 'PAUSED', 'FAILED', 'TRANSCRIBING', 'RECORDING')):
+            return jsonify(error='本场会议不能续录，请保存已有录音或查看会议详情'), 409
+        conflict = recording_conflict(meeting.id) or realtime_session_conflict(exclude_meeting_id=meeting.id)
+        if conflict:
+            return jsonify(error=conflict['message'], **conflict), 409
+        if has_active_realtime_session():
+            return jsonify(error='原录音连接仍在使用，请回到原页面或稍后重试', code='CAPTURE_ACTIVE'), 409
+
+        # Exclude the wall time spent outside the browser. Never let resumed
+        # timestamps jump behind the last committed utterance.
+        latest = db.session.query(db.func.max(TranscriptSegment.end_ms)).filter_by(meeting_id=meeting.id).scalar()
+        offset = max(elapsed, int(latest or 0), int(meeting.resume_offset_ms or 0))
+        _close_open_focus(meeting, offset_ms=offset)
+        meeting.resume_offset_ms = offset
+        meeting.connection_status = 'CONNECTED'
+        meeting.error_code = meeting.error_message = None
+        if meeting.live_transcription:
+            meeting.status = 'PAUSED'
+            meeting.recording_heartbeat = None
+        else:
+            meeting.status = 'RECORDING'
+            meeting.realtime_transcription = False
+            meeting.recording_heartbeat = now_china()
+        db.session.commit()
+        return jsonify(message='会议已恢复', meeting=_meeting_brief_dict(meeting))
 
 
-def _close_open_focus(meeting):
+def _close_open_focus(meeting, *, offset_ms=None):
     active_focus = meeting.focus_segments.filter(FocusSegment.end_offset_ms.is_(None)).first()
     if active_focus:
-        elapsed_ms = int(meeting.audio_duration_sec or 0) * 1000 or _meeting_elapsed_ms(meeting)
+        elapsed_ms = (int(meeting.audio_duration_sec or 0) * 1000 or _meeting_elapsed_ms(meeting)
+                      if offset_ms is None else offset_ms)
         raw_start_ms = int(active_focus.raw_start_offset_ms if active_focus.raw_start_offset_ms is not None else active_focus.start_offset_ms or 0)
         active_focus.raw_end_offset_ms = max(elapsed_ms, raw_start_ms)
         active_focus.end_offset_ms = active_focus.raw_end_offset_ms
-        active_focus.end_reason = active_focus.end_reason or 'meetingEnded'
+        active_focus.end_reason = active_focus.end_reason or ('interrupted' if offset_ms is not None else 'meetingEnded')
         active_focus.boundary_status = 'pending_full_audio'
         active_focus.ended_at = active_focus.ended_at or now_china()
         update_meeting_transcript_highlights(meeting.id)
@@ -885,6 +960,8 @@ def refine_realtime_meeting(meeting_id):
             'refineStatus': meeting.refine_status,
         }), 409
 
+    if not file_authorized(meeting):
+        return jsonify(error='本场未授权整场补转，录音已保留', code='CLOUD_LIVE_INCOMPLETE'), 409
     audio_path = resolve_meeting_audio_path(meeting)
     if not audio_path and not (meeting.audio_url or meeting.audio_file_name):
         return jsonify({'error': '会议尚未上传录音，无法修正'}), 400

@@ -225,7 +225,7 @@ export default function HomePage() {
             className="relative bg-[#F1F3F5] w-full max-w-[1280px] max-h-[calc(100vh-48px)] rounded-3xl shadow-2xl overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-4 sm:p-7 pb-5 overflow-y-auto">
+            <div className="p-4 sm:p-5 overflow-y-auto">
               <Dialog.Title className="text-xl font-bold text-slate-900 mb-5">新建会议</Dialog.Title>
               <SummaryTemplateSelector
                 value={selectedSummaryTemplateId}

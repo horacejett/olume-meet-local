@@ -51,12 +51,23 @@ def _check_policy() -> bool:
     realtime = "默认开启" if options["realtimeDefault"] else "默认关闭"
     if not options["realtimeAllowed"]:
         realtime = "管理员已关闭"
-    print(f"本地实时转写{realtime}，默认引擎 {options['defaultEngine']}")
+    print(f"实时转写{realtime}，默认引擎 {options['defaultEngine']}")
+    live_requested = os.getenv("VOLC_REALTIME_ENABLED") == "1"
     if os.getenv("VOLC_ASR_ENABLED") != "1":
         print("火山语音未启用（VOLC_ASR_ENABLED=1 时检查配置）")
-        return True
+        return not live_requested
+    live = options["volcengineRealtimeAvailable"]
+    if live:
+        print("火山实时转写静态检查通过。未测试网络和账号权限")
+    elif live_requested:
+        print("火山实时转写不可用，请检查实时总开关、应用凭据、VOLC_STREAM_RESOURCE、FFmpeg 和 requirements-volc-stream.txt")
+    else:
+        print("火山实时转写未启用")
     if options["volcengineAvailable"]:
-        print(f"火山语音静态检查通过，音频投递方式 {delivery_mode()}。未测试网络和账号权限")
+        print(f"火山语音静态检查通过，会后文件投递方式 {delivery_mode()}。未测试网络和账号权限")
+        return live or not live_requested
+    if live:
+        print("火山文件转写不可用。仅可使用实时转写，不能整场补转或登记声纹样本")
         return True
     try:
         check_config()
