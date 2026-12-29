@@ -48,8 +48,11 @@
             </view>
           </view>
 
+          <RecognitionOptions :choice="choice" :loading="loading" :warning="warning" :disabled="submitting" live
+            @change="choice = $event" />
+
           <!-- Summary template -->
-          <view class="field">
+          <view v-if="taskIndex !== 1" class="field">
             <text class="label">会议总结模版</text>
             <picker
               v-if="summaryTemplates.length > 0"
@@ -143,7 +146,7 @@
             <view class="mic-stick"></view>
             <view class="mic-base"></view>
           </view>
-          <text class="btn-text">开始实时记录</text>
+          <text class="btn-text">进入录音</text>
           <view class="btn-shine"></view>
         </view>
       </view>
@@ -153,6 +156,9 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
+import RecognitionOptions from '@/components/RecognitionOptions.vue'
+import { recognitionPayload } from '@/utils/recognition'
+import { useRecognition } from '@/utils/useRecognition'
 import { onShow } from '@dcloudio/uni-app'
 import { createMeeting, listSummaryTemplates } from '@/api/meeting'
 import { buildDefaultMeetingTitle } from '@/utils/meeting'
@@ -185,7 +191,10 @@ onMounted(() => {
   loadSummaryTemplates()
 })
 
-onShow(() => {
+const { choice, ready, loading, warning, loadRecognition, resetConsent } = useRecognition()
+
+onShow(async () => {
+  await loadRecognition()
   // 从登录页授权返回后补拉一次模版列表
   loadSummaryTemplates()
   if (consumePendingAuthorizedAction(AUTH_ACTIONS.REALTIME_CREATE)) {
@@ -197,7 +206,7 @@ const sourceOptions = ['蓝牙录音卡']
 const sourceMap = ['EXTERNAL_AUDIO']
 const sourceIndex = ref(0)
 
-const taskOptions = ['实时记录与总结', '仅记录', '商务洽谈']
+const taskOptions = ['转写与总结', '仅转写', '商务洽谈']
 const taskMap = ['REALTIME_SUMMARY', 'TRANSCRIPT_ONLY', 'BUSINESS']
 const taskIndex = ref(0)
 
@@ -244,7 +253,7 @@ const submitting = ref(false)
 const password = computed(() => pinDigits.value.join(''))
 
 const canSubmit = computed(() => {
-  if (!form.title.trim()) return false
+  if (!ready.value || !form.title.trim()) return false
   if (submitting.value) return false
   if (form.isEncrypted) {
     return /^\d{4}$/.test(password.value)
@@ -288,7 +297,7 @@ async function onSubmit() {
   if (!isAuthenticated()) {
     promptPhoneLoginForAction({
       action: AUTH_ACTIONS.REALTIME_CREATE,
-      title: '开始实时会议前需要授权',
+      title: '开始会议前需要授权',
       content: '实时会议会保存你的录音设备连接、转写内容和会议数据，请先完成微信手机号授权登录。',
     })
     return
@@ -315,21 +324,24 @@ async function onSubmit() {
   submitting.value = true
   try {
     const payload = {
+      ...recognitionPayload(choice.value, true),
       title: form.title.trim(),
       sourceType: 'REALTIME',
       liveSource: sourceMap[sourceIndex.value],
       taskType: taskMap[taskIndex.value],
-      summaryTemplateId: selectedTemplateId.value || undefined,
+      summaryTemplateId: taskIndex === 1 ? undefined : selectedTemplateId.value || undefined,
       description: form.description.trim() || undefined,
       isEncrypted: form.isEncrypted,
       password: form.isEncrypted ? password.value : undefined,
     }
     const res = await createMeeting(payload)
     const meetingId = (res && res.data && res.data.id) || (res && res.id)
+    if (!meetingId) throw new Error('创建会议失败')
     uni.navigateTo({ url: `/pages/meeting/recording?id=${meetingId}&title=${encodeURIComponent(form.title.trim())}` })
   } catch (err) {
     uni.showToast({ title: (err && err.message) || '创建失败', icon: 'none' })
   } finally {
+    resetConsent()
     submitting.value = false
   }
 }

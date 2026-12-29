@@ -28,7 +28,7 @@ from concurrent.futures import ThreadPoolExecutor, Future, TimeoutError as Futur
 from queue import Queue, Empty
 from typing import Any
 
-from flask import current_app, request
+from flask import request
 from flask_jwt_extended import decode_token
 from simple_websocket.errors import ConnectionClosed
 
@@ -50,7 +50,7 @@ from services.realtime_asr_funasr import FunASRStreamingSession
 from services.task_runner import (
     MEETING_IN_PROGRESS_ERROR_CODE,
     MEETING_IN_PROGRESS_MESSAGE,
-    enqueue_summary_generation,
+    CAPTURE_LOCK,
     finish_realtime_session,
     try_start_realtime_session,
 )
@@ -104,7 +104,12 @@ def _extract_user_id():
     if not token:
         return None
     try:
-        return int(decode_token(token).get("sub"))
+        from models.token_blocklist import TokenBlocklist
+        payload = decode_token(token)
+        if (payload.get("type") != "access" or not payload.get("jti")
+                or TokenBlocklist.query.filter_by(jti=payload["jti"]).first()):
+            return None
+        return int(payload.get("sub"))
     except Exception:
         return None
 
@@ -112,18 +117,6 @@ def _extract_user_id():
 def _format_hm(ms: int) -> str:
     s = max(0, int(ms // 1000))
     return f"{(s // 3600) % 24:02d}:{(s % 3600) // 60:02d}:{s % 60:02d}"
-
-
-def _realtime_refine_auto_enabled() -> bool:
-    """``REALTIME_REFINE_ENABLED`` 是否开启自动 refine。本地副本，避免与 routes/meetings 循环导入。
-
-    与 ``routes/meetings._realtime_refine_enabled`` 保持语义一致：未设视为开启，
-    只有显式 ``0/false/no/off`` 才视为关闭。
-    """
-    raw = (os.getenv("REALTIME_REFINE_ENABLED") or "").strip().lower()
-    if not raw:
-        return True
-    return raw not in {"0", "false", "no", "off"}
 
 
 # Punctuation sets for merging adjacent transcript fragments without gluing words.
@@ -233,6 +226,17 @@ def _initial_speaker_registry(meeting_id: int) -> list[MeetingSpeaker]:
 
 # ── WebSocket endpoint ───────────────────────────────────────────────────────
 
+def _finish_stream_if_live(meeting_id: int, status: str) -> None:
+    # A socket can drain after HTTP already saved audio or switched to recording.
+    # A conditional UPDATE cannot overwrite the worker's more recent state.
+    Meeting.query.filter(
+        Meeting.id == meeting_id, Meeting.status == 'TRANSCRIBING',
+        Meeting.ended_at.is_(None), Meeting.recording_digest.is_(None),
+        Meeting.realtime_transcription.is_not(False),
+    ).update({Meeting.status: status}, synchronize_session=False)
+    db.session.commit()
+
+
 @sock.route("/ws/meetings/<meeting_id>/realtime")
 def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex handler
     # ── Auth ──
@@ -245,25 +249,28 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
     except Exception:
         ws.send(json.dumps({"type": "error", "message": "会议ID非法"}))
         return
-    meeting = Meeting.query.filter_by(id=pk).first()
-    if not meeting:
-        ws.send(json.dumps({"type": "error", "message": "会议不存在"}))
-        return
-
-    acquired_realtime_slot = False
-    ok, guard = try_start_realtime_session(meeting.id, user_id)
-    if not ok:
-        ws.send(json.dumps({
-            "type": "error",
-            "code": guard.get("code") or MEETING_IN_PROGRESS_ERROR_CODE,
-            "message": guard.get("message") or MEETING_IN_PROGRESS_MESSAGE,
-        }, ensure_ascii=False))
-        return
-    acquired_realtime_slot = True
-
-    meeting.status = "TRANSCRIBING"
-    meeting.started_at = meeting.started_at or now_china()
-    db.session.commit()
+    # A client cannot bypass the saved mode or reopen a completed recording.
+    with CAPTURE_LOCK:
+        meeting = Meeting.query.filter_by(id=pk, user_id=user_id).first()
+        if not meeting:
+            ws.send(json.dumps({"type": "error", "message": "会议不存在"}))
+            return
+        if not meeting.live_transcription or meeting.ended_at or meeting.recording_digest:
+            ws.send(json.dumps({"type": "error", "code": "REALTIME_DISABLED",
+                                "message": "本场会议不接受实时转写"}))
+            return
+        ok, guard = try_start_realtime_session(meeting.id, user_id)
+        if not ok:
+            ws.send(json.dumps({
+                "type": "error",
+                "code": guard.get("code") or MEETING_IN_PROGRESS_ERROR_CODE,
+                "message": guard.get("message") or MEETING_IN_PROGRESS_MESSAGE,
+            }, ensure_ascii=False))
+            return
+        acquired_realtime_slot = True
+        meeting.status = "TRANSCRIBING"
+        meeting.started_at = meeting.started_at or now_china()
+        db.session.commit()
 
     # ── Config ──
     asr_interval = max(1, int(os.getenv("REALTIME_ASR_INTERVAL_CHUNKS", "2")))
@@ -294,6 +301,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
     base_offset_ms = _latest_end_ms(meeting.id)
     stream_offset_ms: int = base_offset_ms
     session_ended = False
+    policy_checked_at = time.monotonic()
     audio_stream_config: dict[str, Any] = {
         "format": "",
         "sample_rate": 16000,
@@ -373,8 +381,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
             }, ensure_ascii=False))
         except Exception:
             pass
-        meeting.status = "FAILED"
-        db.session.commit()
+        _finish_stream_if_live(meeting.id, "FAILED")
         asr_submit_executor.shutdown(wait=False, cancel_futures=True)
         if acquired_realtime_slot:
             finish_realtime_session(meeting.id)
@@ -1082,7 +1089,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
                 except Exception:
                     pass
                 refine_state = (getattr(meeting, "refine_status", None) or "").upper()
-                if refine_state in ("PENDING", "RUNNING", "COMPLETED"):
+                if not meeting.live_transcription or meeting.recording_digest or refine_state in ("PENDING", "RUNNING", "COMPLETED"):
                     logger.warning(
                         "[Realtime-guard] meeting=%d refine_status=%s, drop batch-ASR result for id=%d",
                         meeting.id, refine_state, row_id,
@@ -1307,7 +1314,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
         except Exception:
             pass
         refine_state = (getattr(meeting, "refine_status", None) or "").upper()
-        if refine_state in ("PENDING", "RUNNING", "COMPLETED"):
+        if not meeting.live_transcription or meeting.recording_digest or refine_state in ("PENDING", "RUNNING", "COMPLETED"):
             if segments_to_commit:
                 logger.warning(
                     "[Realtime-guard] meeting=%d refine_status=%s, drop %d in-flight transcript pieces",
@@ -1933,8 +1940,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
         except Exception:
             pass
         try:
-            meeting.status = "FAILED"
-            db.session.commit()
+            _finish_stream_if_live(meeting.id, "FAILED")
         except Exception:
             logger.warning("[ASR-watchdog] 会议状态置 FAILED 失败 meeting_id=%s", meeting.id)
         session_ended = True
@@ -1949,6 +1955,11 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
             if isinstance(message, (bytes, bytearray, memoryview)):
                 if not isinstance(message, bytes):
                     message = bytes(message)
+                if time.monotonic() - policy_checked_at >= 1:
+                    policy_checked_at = time.monotonic()
+                    db.session.refresh(meeting, attribute_names=["realtime_transcription", "ended_at"])
+                    if not meeting.live_transcription or meeting.ended_at:
+                        break
                 chunk_count += 1
                 total_audio_bytes += len(message)
                 all_raw_audio.extend(message)
@@ -2082,33 +2093,10 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
         optimize_executor.shutdown(wait=False, cancel_futures=True)
         if acquired_realtime_slot:
             finish_realtime_session(meeting.id)
+        # Only a persisted upload owns post-processing. A closed socket alone
+        # is neither proof that audio was saved nor a request for a summary.
         try:
-            if meeting.status == "TRANSCRIBING":
-                meeting.status = "COMPLETED" if session_ended else "PAUSED"
-                db.session.commit()
+            _finish_stream_if_live(meeting.id, "PAUSED" if session_ended else "INTERRUPTED")
         except Exception:
-            logger.warning("会议状态更新失败 meeting_id=%s", meeting.id)
-
-        # ── Summary 兜底触发（refine 关闭时） ──
-        # 当 REALTIME_REFINE_ENABLED=0 时，refine 不再自动跑，summary 由两条路径触发：
-        #   1) 前端 POST /upload-realtime-audio 时（routes/meetings.upload_realtime_audio）
-        #   2) 此处 ws cleanup 末尾（兜底，防止用户没上传录音时 summary 永不触发）
-        # summary 任务自身有 _meeting_lock 防重，多次 enqueue 是幂等的。
-        # 仅在以下条件全部满足时触发：
-        # - refine 自动开关已关闭（refine 开启时 summary 由 _run_realtime_refine 末尾触发）
-        # - 会议正常结束（session_ended=True，避免 PAUSED 中转状态错误触发）
-        # - 任务类型不是 TRANSCRIPT_ONLY（这种任务本来就不需要 summary）
-        if session_ended and not _realtime_refine_auto_enabled():
-            try:
-                task_type_upper = (meeting.task_type or "").upper()
-                if task_type_upper != "TRANSCRIPT_ONLY":
-                    enqueue_summary_generation(current_app._get_current_object(), meeting.id)
-                    logger.info(
-                        "[Cleanup] meeting=%d refine 关闭，cleanup 末尾兜底 enqueue summary",
-                        meeting.id,
-                    )
-            except Exception as exc:
-                logger.warning(
-                    "[Cleanup] meeting=%s 兜底 enqueue summary 失败: %s",
-                    meeting.id, exc,
-                )
+            db.session.rollback()
+            logger.warning("会议状态更新失败 meeting_id=%s", pk)

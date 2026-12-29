@@ -2,6 +2,7 @@ import { clearStoredUser, clearVerifiedMeetings } from '@/utils/session'
 
 const TOKEN_KEY = 'access_token'
 const RUNTIME_BASE_URL_KEY = 'miniapp_box_base_url'
+const LOCAL_API_BASE = 'http://127.0.0.1:9527'
 
 function trimSlash(s) {
   return (s || '').replace(/\/$/, '')
@@ -16,15 +17,14 @@ function ensureHttpProtocol(url) {
 }
 
 function httpBaseToWs(httpBase) {
-  const b = trimSlash(httpBase)
-  if (!b) return 'wss://jetson-api.xifanseven.com'
+  const b = trimSlash(httpBase) || LOCAL_API_BASE
   if (b.startsWith('https://')) return 'wss://' + b.slice(8)
   if (b.startsWith('http://')) return 'ws://' + b.slice(7)
   return b
 }
 
-const COMPILE_TIME_BASE_URL = trimSlash(__APP_API_BASE__ || 'https://jetson-api.xifanseven.com')
-const COMPILE_TIME_WS_BASE = trimSlash(__APP_WS_BASE__ || '')
+const COMPILE_TIME_BASE_URL = trimSlash((__APP_API_BASE__ || '').trim()) || LOCAL_API_BASE
+const COMPILE_TIME_WS_BASE = trimSlash((__APP_WS_BASE__ || '').trim())
 
 function readRuntimeBaseUrl() {
   try {

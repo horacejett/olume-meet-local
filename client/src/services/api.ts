@@ -37,7 +37,8 @@ api.interceptors.response.use(
     if (error.response?.status === 401) {
       localStorage.removeItem('token')
       localStorage.removeItem('user')
-      window.location.href = '/login'
+      // Do not navigate away from a recording or a failed upload. The user may still download it.
+      if (window.location.pathname !== '/transcript') window.location.href = '/login'
     }
     return Promise.reject(error)
   }
@@ -54,7 +55,18 @@ export interface User {
   created_at?: string
 }
 
+export type RecognitionEngine = 'local' | 'volcengine'
+
+export interface RecognitionOptions {
+  realtimeAllowed: boolean
+  realtimeDefault: boolean
+  volcengineAvailable: boolean
+  defaultEngine: RecognitionEngine
+}
+
 export interface Meeting {
+  realtimeTranscription?: boolean
+  recognitionEngine?: RecognitionEngine
   id: string
   title: string
   description?: string | null
@@ -185,6 +197,7 @@ export interface VoiceprintSettings {
 }
 
 export interface SpeakerProfileItem {
+  recognitionEngine?: RecognitionEngine
   id: number
   name: string
   hasEmbedding: boolean
@@ -244,6 +257,17 @@ export const authApi = {
 }
 
 export const meetingApi = {
+  async recognitionOptions() {
+    const { data } = await api.get<RecognitionOptions>('/meetings/recognition-options', { timeout: 10000 })
+    return data
+  },
+  async recordingHeartbeat(meetingId: string) {
+    await api.post(`/meetings/${meetingId}/recording-heartbeat`, {}, { timeout: 10000 })
+  },
+  async startRecording(meetingId: string) {
+    const { data } = await api.post<{ meeting: Meeting }>(`/meetings/${meetingId}/start-recording`, {}, { timeout: 10000 })
+    return data
+  },
   async list(params?: {
     keyword?: string
     sourceType?: string
@@ -381,11 +405,11 @@ export const realtimeApi = {
     return data
   },
   async startFocusSegment(meetingId: string, payload: Record<string, unknown>) {
-    const { data } = await api.post<FocusSegment>(`/meetings/${meetingId}/focus-segments`, payload)
+    const { data } = await api.post<FocusSegment>(`/meetings/${meetingId}/focus-segments`, payload, { timeout: 10000 })
     return data
   },
   async endFocusSegment(meetingId: string, segmentId: string, payload: Record<string, unknown>) {
-    const { data } = await api.patch<FocusSegment>(`/meetings/${meetingId}/focus-segments/${segmentId}`, payload)
+    const { data } = await api.patch<FocusSegment>(`/meetings/${meetingId}/focus-segments/${segmentId}`, payload, { timeout: 10000 })
     return data
   },
   async listKeywords(meetingId: string) {
@@ -629,7 +653,7 @@ export const settingsApi = {
     const { data } = await api.get<SpeakerProfileItem[]>('/meetings/speakers')
     return data
   },
-  async registerSpeaker(payload: { name: string; audio_base64: string; format?: string }) {
+  async registerSpeaker(payload: { name: string; audio_base64: string; format?: string; recognitionEngine: RecognitionEngine; cloudConsent: boolean }) {
     const { data } = await api.post<SpeakerProfileItem>('/meetings/speakers/register', payload)
     return data
   },

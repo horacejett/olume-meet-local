@@ -1,15 +1,19 @@
 """会议相关路由"""
+import hashlib
 import json
+import threading
+from functools import wraps
+from uuid import uuid4
 import logging
 import os
-import subprocess
 import time
 from io import BytesIO
 from urllib.parse import unquote
 from werkzeug.utils import secure_filename
-from flask import Blueprint, request, jsonify, current_app, send_file
+from flask import abort, Blueprint, request, jsonify, current_app, send_file
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from extensions import db
+from utils.timezone import now_china
 from models.meeting import Meeting
 from models.audio_file import AudioFile
 from models.focus_segment import FocusSegment
@@ -29,11 +33,13 @@ from models.folio_offline_record import (
 from services.qa_history import sanitize_qa_history
 from services.focus_boundary import update_meeting_transcript_highlights
 from services.meeting_finalize import plan_meeting_finalize
+from services.recognition import meeting_choices, recognition_options, requested_engine
+from services import volcengine
 from services.meeting_recovery import (
     AUDIO_UPLOAD_INCOMPLETE_MESSAGE,
     mark_meeting_audio_incomplete,
     meeting_has_audio_files,
-    recover_incomplete_upload_meetings,
+    recover_incomplete_upload_meetings, recover_stale_recordings,
 )
 from services.mock_ai import build_keywords
 from services.model_health import get_model_health
@@ -56,7 +62,9 @@ from services.summary_word_storage import (
 )
 from services.task_runner import (
     MEETING_IN_PROGRESS_ERROR_CODE,
+    CAPTURE_LOCK, recording_conflict, finish_realtime_session,
     enqueue_offline_processing,
+    enqueue_playback_conversion,
     enqueue_realtime_refine,
     enqueue_summary_generation,
     offline_queue_busy,
@@ -72,7 +80,7 @@ def _realtime_refine_enabled() -> bool:
     if not raw:
         return True
     return raw not in {"0", "false", "no", "off"}
-from utils.timezone import now_china
+
 
 meetings_bp = Blueprint('meetings', __name__)
 
@@ -118,38 +126,6 @@ def _resolve_upload_filename(file) -> str:
     return form_name or multipart_name
 
 
-def _convert_to_mp3(src_path: str, upload_dir: str) -> tuple[str, int] | None:
-    """Convert audio file to MP3 via ffmpeg. Returns (new_relative_url, size_bytes) or None."""
-    mp3_path = os.path.splitext(src_path)[0] + '.mp3'
-    full_src = os.path.join(upload_dir, src_path.lstrip('/').removeprefix('uploads/'))
-    full_dst = os.path.join(upload_dir, mp3_path.lstrip('/').removeprefix('uploads/'))
-    if not os.path.isfile(full_src):
-        # src_path may already be an absolute-like key under upload_dir
-        full_src = os.path.join(upload_dir, src_path)
-        full_dst = os.path.join(upload_dir, os.path.splitext(src_path)[0] + '.mp3')
-        mp3_path = '/uploads/' + os.path.splitext(src_path)[0] + '.mp3'
-    try:
-        result = subprocess.run(
-            ['ffmpeg', '-y', '-fflags', '+genpts',
-             '-i', full_src, '-vn', '-ar', '44100', '-ac', '1',
-             '-b:a', '128k', '-af', 'aresample=async=1',
-             full_dst],
-            capture_output=True, timeout=120,
-        )
-        if result.returncode != 0:
-            _logger.warning("ffmpeg conversion failed: %s", result.stderr[:500])
-            return None
-        size = os.path.getsize(full_dst)
-        # Derive the URL path
-        rel = os.path.relpath(full_dst, upload_dir)
-        return f'/uploads/{rel}', size
-    except FileNotFoundError:
-        _logger.info("ffmpeg not installed, skipping conversion")
-        return None
-    except Exception as exc:
-        _logger.warning("ffmpeg conversion error: %s", exc)
-        return None
-
 try:
     from utils.uploadcos import upload_bytes
 except Exception:  # pragma: no cover - 依赖未安装时返回配置错误
@@ -157,9 +133,9 @@ except Exception:  # pragma: no cover - 依赖未安装时返回配置错误
 
 
 def _normalize_meeting_pk(meeting_id):
-    value = str(meeting_id).strip()
-    if value.startswith('m_'):
-        value = value[2:]
+    value = str(meeting_id).strip().removeprefix("m_")
+    if not value.isdecimal() or len(value) > 18:
+        abort(404)
     return int(value)
 
 
@@ -205,9 +181,38 @@ def _fallback_word_summary_templates():
     )
 
 
+def _visible_meetings():
+    # Preserve the existing local shared workspace, but never share a cloud
+    # authorization, its attached audio, or named speaker results across users.
+    return Meeting.query.filter(db.or_(
+        Meeting.recognition_engine.is_(None),
+        Meeting.recognition_engine == "local",
+        Meeting.user_id == int(get_jwt_identity()),
+    ))
+
+
 def _query_meeting(meeting_id):
-    pk = _normalize_meeting_pk(meeting_id)
-    return Meeting.query.filter_by(id=pk).first_or_404()
+    return _visible_meetings().filter_by(id=_normalize_meeting_pk(meeting_id)).first_or_404()
+
+
+def _owned_meeting(meeting_id):
+    meeting = _query_meeting(meeting_id)
+    if meeting.user_id != int(get_jwt_identity()):
+        abort(404)
+    return meeting
+
+
+# The app and its FIFO worker run in one process. Bound lock memory and keep
+# request serialization independent of the worker's longer inference lock.
+_AUDIO_LOCKS = [threading.RLock() for _ in range(128)]
+
+
+def _serialize_audio(fn):
+    @wraps(fn)
+    def guarded(meeting_id):
+        with _AUDIO_LOCKS[_normalize_meeting_pk(meeting_id) % len(_AUDIO_LOCKS)]:
+            return fn(meeting_id)
+    return guarded
 
 
 def _normalize_transcript_pk(transcript_id):
@@ -284,10 +289,11 @@ def _store_local_upload(file_bytes, object_key):
 @meetings_bp.route('', methods=['GET'])
 @jwt_required()
 def list_meetings():
-    """获取会议列表（所有登录用户可见全部会议）"""
+    """本地共享会议和当前用户授权的火山会议。"""
     try:
         # 无 audio_files 的上传空壳转入错误列表，避免占「处理中」并干扰观感。
         recover_incomplete_upload_meetings()
+        recover_stale_recordings()
     except Exception:
         db.session.rollback()
         _logger.warning("回收无音频上传会议失败", exc_info=True)
@@ -299,7 +305,7 @@ def list_meetings():
     page = max(int(request.args.get('page', 1)), 1)
     page_size = min(max(int(request.args.get('pageSize', 12)), 1), 100)
 
-    query = Meeting.query
+    query = _visible_meetings()
     if keyword:
         query = query.filter(Meeting.title.like(f'%{keyword}%'))
     if source_type:
@@ -324,16 +330,63 @@ def list_meetings():
     })
 
 
+@meetings_bp.route('/recognition-options', methods=['GET'])
+@jwt_required()
+def get_recognition_options():
+    return jsonify(recognition_options())
+
+
+@meetings_bp.route('/<meeting_id>/start-recording', methods=['POST'])
+@jwt_required()
+@_serialize_audio
+def start_recording(meeting_id):
+    """Start without an ASR socket, or continue recording after ASR fails."""
+    with CAPTURE_LOCK:
+        meeting = _owned_meeting(meeting_id)
+        if meeting.source_type != 'REALTIME' or meeting.ended_at or meeting.recording_digest:
+            return jsonify(error='本场会议已结束或不支持现场录音'), 409
+        if meeting.status not in ('RECORDING', 'CREATED', 'TRANSCRIBING', 'PAUSED', 'INTERRUPTED', 'FAILED'):
+            return jsonify(error='当前会议状态不能开始录音'), 409
+        conflict = recording_conflict(meeting.id) or realtime_session_conflict(exclude_meeting_id=meeting.id)
+        if conflict:
+            return jsonify(error=conflict['message'], **conflict), 409
+        meeting.realtime_transcription = False
+        meeting.status = 'RECORDING'
+        meeting.started_at = meeting.started_at or now_china()
+        meeting.recording_heartbeat = now_china()
+        meeting.error_code = meeting.error_message = None
+        db.session.commit()
+        finish_realtime_session(meeting.id)
+        return jsonify(meeting=_meeting_brief_dict(meeting))
+
+
+@meetings_bp.route('/<meeting_id>/recording-heartbeat', methods=['POST'])
+@jwt_required()
+def recording_heartbeat(meeting_id):
+    with CAPTURE_LOCK:
+        meeting = _owned_meeting(meeting_id)
+        if (meeting.status != 'RECORDING' or meeting.ended_at or recording_conflict(meeting.id)
+                or realtime_session_conflict(exclude_meeting_id=meeting.id)):
+            return jsonify(error='录音会话已失效，请保留本地录音并在结束后上传'), 409
+        meeting.recording_heartbeat = now_china()
+        db.session.commit()
+    return jsonify(ok=True)
+
+
 @meetings_bp.route('', methods=['POST'])
 @jwt_required()
 def create_meeting():
     """创建会议"""
     data = request.get_json()
-    if not data or not data.get('title'):
+    if not isinstance(data, dict) or not data.get('title'):
         return jsonify({'error': '会议名称不能为空'}), 400
     user_id = int(get_jwt_identity())
     
-    source_type = (data.get('source_type') or data.get('sourceType') or 'UPLOAD').upper()
+    source_type = str(data.get('source_type') or data.get('sourceType') or 'UPLOAD').strip().upper()
+    try:
+        choices = meeting_choices(data, source_type)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
     if source_type == 'REALTIME':
         conflict = realtime_creation_conflict()
         if conflict:
@@ -351,15 +404,16 @@ def create_meeting():
         return jsonify({'error': '总结模板不存在或已停用'}), 400
 
     meeting = Meeting(
+        **choices,
         user_id=user_id,
         title=data['title'],
         description=data.get('description') or data.get('note'),
-        status=data.get('status', 'CREATED'),
+        status='CREATED',
         source_type=source_type,
         live_source=data.get('live_source') or data.get('liveSource'),
         task_type=data.get('task_type') or data.get('taskType') or 'REALTIME_SUMMARY',
         audio_file_name=data.get('audio_file_name') or data.get('audioFileName'),
-        audio_url=data.get('audio_url') or data.get('audioUrl'),
+        audio_url=None if choices['cloud_app_id'] else data.get('audio_url') or data.get('audioUrl'),
         audio_duration_sec=data.get('audio_duration_sec') or data.get('audioDurationSec') or 0,
         summary_template_id=summary_template.id if summary_template else None,
         is_encrypted=is_encrypted,
@@ -401,6 +455,13 @@ def update_meeting(meeting_id):
     if not data:
         return jsonify({'error': '请求体不能为空'}), 400
 
+    immutable = {'recognitionEngine', 'realtimeTranscription', 'cloudConsent'}
+    if meeting.recording_digest or (meeting.cloud_app_id and meeting_has_audio_files(meeting)):
+        immutable.update({'status', 'endedAt', 'errorCode', 'error_code', 'errorMessage', 'error_message'})
+    if meeting.cloud_app_id or meeting.recording_digest:
+        immutable.update({'sourceType', 'source_type', 'audioUrl', 'audio_url', 'audioFileName', 'audio_file_name'})
+    if immutable.intersection(data):
+        return jsonify(error='会议的识别模式和已保存的录音不能直接修改'), 400
     if data.get('title') is not None:
         meeting.title = data['title']
     if 'description' in data:
@@ -468,16 +529,23 @@ def verify_meeting_password(meeting_id):
 def delete_meeting(meeting_id):
     """删除会议"""
     meeting = _query_meeting(meeting_id)
+    pk = meeting.id
     db.session.delete(meeting)
     db.session.commit()
+    finish_realtime_session(pk)
     return jsonify({'message': '删除成功'}), 200
 
 
 @meetings_bp.route('/<meeting_id>/upload-audio', methods=['POST'])
 @jwt_required()
+@_serialize_audio
 def upload_audio(meeting_id):
     """导入音频文件"""
-    meeting = _query_meeting(meeting_id)
+    meeting = _owned_meeting(meeting_id)
+    if meeting.source_type != 'UPLOAD' or meeting.status in ('TRANSCRIBING', 'QUEUED'):
+        return jsonify(error='当前会议不能替换音频'), 409
+    if meeting.cloud_app_id and meeting_has_audio_files(meeting):
+        return jsonify(error='更换火山转写音频请新建会议并重新授权'), 409
 
     if 'file' not in request.files:
         return jsonify({'error': '缺少 file 字段'}), 400
@@ -490,17 +558,21 @@ def upload_audio(meeting_id):
     if ext not in ALLOWED_AUDIO_EXT:
         return jsonify({'error': '不支持的文件格式'}), 400
 
+    try:
+        duration = max(0, int(request.form.get('durationSec') or 0))
+    except ValueError:
+        return jsonify(error='录音时长格式错误'), 400
     file_bytes = file.read()
     if not file_bytes:
         return jsonify({'error': '上传文件不能为空'}), 400
 
-    ts = int(time.time() * 1000)
-    stored_name = f'{meeting.id}_{ts}_{safe_name}'
+    stored_name = f'{meeting.id}_{uuid4().hex}_{safe_name}'
     size_bytes = len(file_bytes)
 
     object_key = f'meetings/{meeting.id}/{stored_name}'
     target_path = None
-    can_use_cos = upload_bytes is not None and all(os.getenv(key) for key in COS_REQUIRED_ENV_KEYS)
+    can_use_cos = (not meeting.cloud_app_id and upload_bytes is not None
+                   and all(os.getenv(key) for key in COS_REQUIRED_ENV_KEYS))
     if can_use_cos:
         try:
             target_path = upload_bytes(file_bytes, object_key)
@@ -516,7 +588,7 @@ def upload_audio(meeting_id):
         file_path=target_path,
         mime_type=file.mimetype,
         size_bytes=size_bytes,
-        duration_sec=int(request.form.get('durationSec') or 0),
+        duration_sec=duration,
     )
     db.session.add(audio)
 
@@ -533,122 +605,107 @@ def upload_audio(meeting_id):
     }), 201
 
 
+def _schedule_saved_audio(meeting, *, retry=False):
+    """Own the transition to post-processing exactly once per saved recording."""
+    realtime = meeting.source_type == 'REALTIME'
+    transcript_only = (meeting.task_type or '').upper() == 'TRANSCRIPT_ONLY'
+    has_text = meeting.transcript_segments.first() is not None
+    # An initial transcript is mandatory even when optional re-refinement is off.
+    # The last WebSocket batch may still be pending when the upload arrives.
+    # A partial draft cannot serve as the final transcript, even in transcript-only mode.
+    unfinished_live = realtime and meeting.status in ('TRANSCRIBING', 'INTERRUPTED', 'FAILED')
+    need_asr = (retry or unfinished_live or not meeting.live_transcription or not has_text
+                or (_realtime_refine_enabled() and not transcript_only))
+    plan = plan_meeting_finalize(
+        meeting.source_type, True, retry_realtime_transcription=need_asr,
+        transcript_only=transcript_only,
+    )
+    queued = plan.run_offline_processing and bool(
+        realtime_session_conflict(exclude_meeting_id=meeting.id) or offline_queue_busy()
+    )
+    meeting.status = 'QUEUED' if queued else plan.status
+    meeting.processing_progress = plan.processing_progress
+    meeting.summary_status = plan.summary_status
+    meeting.error_code = meeting.error_message = None
+    meeting.started_at = meeting.started_at or now_china()
+    if realtime:
+        meeting.ended_at = meeting.ended_at or now_china()
+        meeting.recording_heartbeat = None
+    db.session.commit()
+    if plan.run_offline_processing:
+        enqueue_offline_processing(current_app._get_current_object(), meeting.id)
+    else:
+        enqueue_playback_conversion(current_app._get_current_object(), meeting.id)
+        if plan.summary_status == 'GENERATING':
+            enqueue_summary_generation(current_app._get_current_object(), meeting.id)
+    return queued, plan.run_offline_processing, plan.summary_status == 'GENERATING'
+
+
 @meetings_bp.route('/<meeting_id>/upload-realtime-audio', methods=['POST'])
 @jwt_required()
+@_serialize_audio
 def upload_realtime_audio(meeting_id):
-    """上传实时会议录音文件"""
-    meeting = _query_meeting(meeting_id)
-
-    if 'file' not in request.files:
-        return jsonify({'error': '缺少 file 字段'}), 400
-    file = request.files['file']
-    upload_filename = _resolve_upload_filename(file)
-    if not upload_filename:
-        return jsonify({'error': '文件名不能为空'}), 400
-
-    original_name, safe_name, ext = _parse_upload_audio_filename(upload_filename)
+    """Persist audio first. Retries after a lost response must not enqueue again."""
+    meeting = _owned_meeting(meeting_id)
+    if meeting.source_type != 'REALTIME':
+        return jsonify(error='仅实时会议支持此上传方式'), 400
+    file = request.files.get('file')
+    if file is None:
+        return jsonify(error='缺少录音文件'), 400
+    original_name, safe_name, ext = _parse_upload_audio_filename(_resolve_upload_filename(file))
     if ext not in ALLOWED_AUDIO_EXT:
-        return jsonify({'error': '不支持的文件格式'}), 400
+        return jsonify(error='不支持的文件格式'), 400
+    try:
+        duration = max(0, int(request.form.get('durationSec') or 0))
+    except ValueError:
+        return jsonify(error='录音时长格式错误'), 400
 
-    file_bytes = file.read()
-    if not file_bytes:
-        return jsonify({'error': '上传文件不能为空'}), 400
+    digest = hashlib.sha256()
+    size = 0
+    for chunk in iter(lambda: file.stream.read(1024 * 1024), b''):
+        digest.update(chunk)
+        size += len(chunk)
+    if not size:
+        return jsonify(error='录音文件为空，请重新保存'), 400
+    if meeting.recording_digest:
+        if meeting.recording_digest != digest.hexdigest():
+            return jsonify(error='已保存另一份录音，请另存当前文件以免覆盖'), 409
+        audio = meeting.audio_files.order_by(AudioFile.id.desc()).first()
+        return jsonify(message='录音已保存', meeting=_meeting_brief_dict(meeting),
+                       audioFile=audio.to_dict() if audio else None,
+                       queued=meeting.status == 'QUEUED', duplicate=True), 200
 
-    ts = int(time.time() * 1000)
-    stored_name = f'realtime_{meeting.id}_{ts}_{safe_name}'
-    size_bytes = len(file_bytes)
-
+    stored_name = f'realtime_{meeting.id}_{uuid4().hex}_{safe_name}'
     object_key = f'meetings/{meeting.id}/realtime/{stored_name}'
-    target_path = None
-    can_use_cos = upload_bytes is not None and all(os.getenv(key) for key in COS_REQUIRED_ENV_KEYS)
-    if can_use_cos:
-        try:
-            target_path = upload_bytes(file_bytes, object_key)
-        except Exception:
-            target_path = None
-    if not target_path:
-        target_path = _store_local_upload(file_bytes, object_key)
+    root = current_app.config['UPLOAD_DIR']
+    path = os.path.join(root, object_key)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    file.stream.seek(0)
+    try:
+        file.save(path + '.part')
+        os.replace(path + '.part', path)
+    except OSError:
+        if os.path.exists(path + '.part'):
+            os.remove(path + '.part')
+        return jsonify(error='录音写入失败，请检查可用空间后重试'), 507
 
-    # 检查是否已有实时录音文件，如果有则更新，否则创建新的
-    existing_audio = AudioFile.query.filter(
-        AudioFile.meeting_id == meeting.id,
-        AudioFile.original_name.like('realtime_%'),
-    ).first()
-
-    if existing_audio:
-        # 更新现有文件
-        existing_audio.original_name = original_name
-        existing_audio.stored_name = stored_name
-        existing_audio.file_path = target_path
-        existing_audio.mime_type = file.mimetype
-        existing_audio.size_bytes = size_bytes
-        existing_audio.duration_sec = int(request.form.get('durationSec') or 0)
-        audio = existing_audio
-    else:
-        # 创建新文件
-        audio = AudioFile(
-            meeting_id=meeting.id,
-            original_name=original_name,
-            stored_name=stored_name,
-            file_path=target_path,
-            mime_type=file.mimetype,
-            size_bytes=size_bytes,
-            duration_sec=int(request.form.get('durationSec') or 0),
-        )
-        db.session.add(audio)
-
-    # 更新会议信息
+    audio = AudioFile(
+        meeting_id=meeting.id, original_name=original_name, stored_name=stored_name,
+        file_path='/uploads/' + object_key, mime_type=file.mimetype,
+        size_bytes=size, duration_sec=duration,
+    )
+    db.session.add(audio)
     meeting.audio_file_name = original_name
-    meeting.audio_url = target_path
-    meeting.audio_duration_sec = audio.duration_sec
-    meeting.status = 'COMPLETED'
-
-    # Convert WebM/OGG to MP3 for universal browser playback & proper duration
-    if ext in ('webm', 'ogg') and not can_use_cos:
-        upload_dir = current_app.config.get('UPLOAD_DIR')
-        converted = _convert_to_mp3(object_key, upload_dir)
-        if converted:
-            mp3_url, mp3_size = converted
-            meeting.audio_url = mp3_url
-            audio.file_path = mp3_url
-            audio.mime_type = 'audio/mpeg'
-            audio.size_bytes = mp3_size
-            audio.stored_name = os.path.splitext(audio.stored_name)[0] + '.mp3'
-
-    # 2026-06-01：实时阶段改为纯 FunASR streaming（不再 per-segment Qwen 重转），
-    # 会议结束上传整段录音后，直接复用离线会议管线 _run_offline_processing
-    # （prefer_qwen 由 _offline_prefer_qwen 决定：Folio 默认关 Qwen，见 m_316）对全文重跑一遍，覆盖实时稿 / 发言人 /
-    # 关键词，并在管线末尾重生成 summary。失败时保留实时稿（管线先取结果再 DELETE）。
-    offline_triggered = False
-    transcript_only = (meeting.task_type or '').upper() == 'TRANSCRIPT_ONLY'
-    queued_for_resource = False
-    if _realtime_refine_enabled() and not transcript_only:
-        queued_for_resource = realtime_session_conflict(exclude_meeting_id=meeting.id) or offline_queue_busy()
-        meeting.status = 'QUEUED' if queued_for_resource else 'TRANSCRIBING'
-        meeting.processing_progress = 0 if queued_for_resource else 5
-        meeting.error_code = None
-        meeting.error_message = None
-        offline_triggered = True
-
-    db.session.commit()
-
-    summary_enqueued = False
-    if offline_triggered:
-        enqueue_offline_processing(current_app._get_current_object(), meeting.id)
-    elif not transcript_only:
-        # 离线管线关闭时由本端点直接触发 summary（ws cleanup 末尾也会兜底 enqueue，
-        # summary 任务自身有 _meeting_lock 防重）。
-        enqueue_summary_generation(current_app._get_current_object(), meeting.id)
-        summary_enqueued = True
-
-    return jsonify({
-        'message': '实时录音上传成功',
-        'meeting': _meeting_brief_dict(meeting),
-        'audioFile': audio.to_dict(),
-        'offlineTriggered': offline_triggered,
-        'queued': queued_for_resource,
-        'summaryEnqueued': summary_enqueued,
-    }), 201
+    meeting.audio_url = audio.file_path
+    meeting.audio_duration_sec = duration
+    meeting.recording_digest = digest.hexdigest()
+    # Normal offline jobs already convert after ASR. Avoid a long blocking
+    # transcode here, especially on slow hardware and long meetings.
+    _close_open_focus(meeting)
+    queued, offline, summary = _schedule_saved_audio(meeting)
+    return jsonify(message='实时录音上传成功', meeting=_meeting_brief_dict(meeting),
+                   audioFile=audio.to_dict(), queued=queued,
+                   offlineTriggered=offline, summaryEnqueued=summary), 201
 
 
 @meetings_bp.route('/<meeting_id>/audio-files', methods=['GET'])
@@ -662,6 +719,7 @@ def list_audio_files(meeting_id):
 
 @meetings_bp.route('/<meeting_id>/start-processing', methods=['POST'])
 @jwt_required()
+@_serialize_audio
 def start_processing(meeting_id):
     """开始解析"""
     meeting = _query_meeting(meeting_id)
@@ -675,21 +733,23 @@ def start_processing(meeting_id):
         }), 400
     if not meeting.audio_file_name and meeting.source_type == 'UPLOAD':
         return jsonify({'error': '请先上传音频文件'}), 400
-    if meeting.status == 'TRANSCRIBING':
-        return jsonify({'message': '解析任务已在进行中', 'meeting': _meeting_brief_dict(meeting)})
-    plan = plan_meeting_finalize(meeting.source_type, bool(resolve_meeting_audio_path(meeting)))
-    queued_for_resource = bool(plan.run_offline_processing and (realtime_session_conflict() or offline_queue_busy()))
-    meeting.status = 'QUEUED' if queued_for_resource else plan.status
-    meeting.processing_progress = plan.processing_progress
-    meeting.summary_status = plan.summary_status
-    meeting.error_code = None
-    meeting.error_message = None
-    meeting.started_at = meeting.started_at or now_china()
-    db.session.commit()
-    if plan.run_offline_processing:
-        enqueue_offline_processing(current_app._get_current_object(), meeting.id)
-    else:
-        enqueue_summary_generation(current_app._get_current_object(), meeting.id)
+    if (meeting.status in ('TRANSCRIBING', 'QUEUED', 'RECORDING')
+            or meeting.summary_status == 'GENERATING'
+            or meeting.refine_status in ('PENDING', 'RUNNING')):
+        return jsonify(message='解析任务已在进行中', meeting=_meeting_brief_dict(meeting),
+                       queued=meeting.status == 'QUEUED')
+    if not meeting_has_audio_files(meeting):
+        return jsonify(error='请先保存本场录音'), 400
+    if meeting.status == 'COMPLETED':
+        # Summary-only failures must never resubmit a paid ASR job.
+        if meeting.summary_status == 'FAILED' and meeting.transcript_segments.first():
+            meeting.summary_status = 'GENERATING'
+            meeting.error_code = meeting.error_message = None
+            db.session.commit()
+            enqueue_summary_generation(current_app._get_current_object(), meeting.id)
+            return jsonify(message='正在重新生成纪要', meeting=_meeting_brief_dict(meeting), queued=False)
+        return jsonify(message='会议已处理', meeting=_meeting_brief_dict(meeting), queued=False)
+    queued_for_resource, _, _ = _schedule_saved_audio(meeting, retry=True)
     return jsonify({
         'message': '已加入队列，等待前序会议结束后自动处理' if queued_for_resource else '已开始解析',
         'queued': queued_for_resource,
@@ -731,20 +791,16 @@ def resume_meeting(meeting_id):
     """恢复会议"""
     meeting = _query_meeting(meeting_id)
     meeting.connection_status = 'CONNECTED'
-    if meeting.status in ('INTERRUPTED', 'FAILED'):
+    if meeting.live_transcription and not meeting.ended_at and meeting.status in ('INTERRUPTED', 'FAILED'):
         meeting.status = 'TRANSCRIBING'
     db.session.commit()
     return jsonify({'message': '会议已恢复', 'meeting': _meeting_brief_dict(meeting)})
 
 
-@meetings_bp.route('/<meeting_id>/end', methods=['POST'])
-@jwt_required()
-def end_meeting(meeting_id):
-    """结束会议"""
-    meeting = _query_meeting(meeting_id)
+def _close_open_focus(meeting):
     active_focus = meeting.focus_segments.filter(FocusSegment.end_offset_ms.is_(None)).first()
     if active_focus:
-        elapsed_ms = _meeting_elapsed_ms(meeting)
+        elapsed_ms = int(meeting.audio_duration_sec or 0) * 1000 or _meeting_elapsed_ms(meeting)
         raw_start_ms = int(active_focus.raw_start_offset_ms if active_focus.raw_start_offset_ms is not None else active_focus.start_offset_ms or 0)
         active_focus.raw_end_offset_ms = max(elapsed_ms, raw_start_ms)
         active_focus.end_offset_ms = active_focus.raw_end_offset_ms
@@ -753,34 +809,48 @@ def end_meeting(meeting_id):
         active_focus.ended_at = active_focus.ended_at or now_china()
         update_meeting_transcript_highlights(meeting.id)
 
-    meeting.ended_at = now_china()
-    local_audio = resolve_meeting_audio_path(meeting)
-    plan = plan_meeting_finalize(meeting.source_type, bool(local_audio))
-    queued_for_resource = bool(plan.run_offline_processing and (realtime_session_conflict(exclude_meeting_id=meeting.id) or offline_queue_busy()))
-    meeting.status = 'QUEUED' if queued_for_resource else plan.status
-    meeting.processing_progress = plan.processing_progress
-    meeting.summary_status = plan.summary_status
-    meeting.error_code = None
-    meeting.error_message = None
-    db.session.commit()
-    app_obj = current_app._get_current_object()
-    if plan.run_offline_processing:
-        enqueue_offline_processing(app_obj, meeting.id)
-    else:
-        enqueue_summary_generation(app_obj, meeting.id)
-    return jsonify({
-        'message': '会议已结束，已加入队列等待前序会议结束后自动处理' if queued_for_resource else '会议已结束',
-        'queued': queued_for_resource,
-        'meeting': _meeting_brief_dict(meeting),
-    })
+
+
+@meetings_bp.route('/<meeting_id>/end', methods=['POST'])
+@jwt_required()
+@_serialize_audio
+def end_meeting(meeting_id):
+    meeting = _owned_meeting(meeting_id)
+    if meeting.source_type == 'REALTIME':
+        # The upload endpoint owns state and enqueue. Late /end and WS cleanup
+        # must not mask an ASR error or launch a summary before the transcript.
+        if not meeting.recording_digest and not meeting_has_audio_files(meeting):
+            meeting.status = 'PAUSED'
+            meeting.recording_heartbeat = None
+            meeting.error_code = 'AUDIO_UPLOAD_INCOMPLETE'
+            meeting.error_message = '录音尚未保存，请补传录音后再结束'
+            db.session.commit()
+            return jsonify(error=meeting.error_message, code=meeting.error_code,
+                           meeting=_meeting_brief_dict(meeting)), 409
+        _close_open_focus(meeting)
+        meeting.ended_at = meeting.ended_at or now_china()
+        db.session.commit()
+    elif meeting.status == 'UPLOADED' and meeting_has_audio_files(meeting):
+        meeting.ended_at = now_china()
+        _schedule_saved_audio(meeting)
+    elif not meeting_has_audio_files(meeting):
+        return jsonify(error='请先上传录音'), 400
+    return jsonify(message='会议已结束', queued=meeting.status == 'QUEUED',
+                   meeting=_meeting_brief_dict(meeting))
 
 
 @meetings_bp.route('/<meeting_id>/generate-summary', methods=['POST'])
 @jwt_required()
+@_serialize_audio
 def generate_summary(meeting_id):
     """手动触发总结生成"""
     user_id = int(get_jwt_identity())
     meeting = _query_meeting(meeting_id)
+    if (meeting.status in ('QUEUED', 'TRANSCRIBING', 'RECORDING') or
+            meeting.refine_status in ('PENDING', 'RUNNING') or not meeting.transcript_segments.first()):
+        return jsonify(error='请等待转写完成后再生成纪要'), 409
+    if meeting.summary_status == 'GENERATING':
+        return jsonify(message='纪要正在生成', meeting=_meeting_brief_dict(meeting))
     data = request.get_json(silent=True) or {}
     raw_template_id = data.get('summary_template_id') or data.get('summaryTemplateId')
     if raw_template_id:
@@ -796,6 +866,7 @@ def generate_summary(meeting_id):
 
 @meetings_bp.route('/<meeting_id>/refine', methods=['POST'])
 @jwt_required()
+@_serialize_audio
 def refine_realtime_meeting(meeting_id):
     """手动触发"实时会议离线整段修正"。
 
@@ -807,7 +878,8 @@ def refine_realtime_meeting(meeting_id):
     if str(meeting.source_type or '').upper() != 'REALTIME':
         return jsonify({'error': '仅实时会议支持离线修正'}), 400
 
-    if (meeting.refine_status or 'IDLE') in ('PENDING', 'RUNNING'):
+    if (meeting.status in ('QUEUED', 'TRANSCRIBING', 'RECORDING') or meeting.summary_status == 'GENERATING'
+            or (meeting.refine_status or 'IDLE') in ('PENDING', 'RUNNING')):
         return jsonify({
             'error': '已有正在进行的修正任务',
             'refineStatus': meeting.refine_status,
@@ -817,6 +889,8 @@ def refine_realtime_meeting(meeting_id):
     if not audio_path and not (meeting.audio_url or meeting.audio_file_name):
         return jsonify({'error': '会议尚未上传录音，无法修正'}), 400
 
+    if meeting.recognition_engine == 'volcengine' and meeting.status == 'COMPLETED' and meeting.refine_status != 'FAILED':
+        meeting.cloud_request_id = None  # explicit new recognition, not a transport retry
     meeting.refine_status = 'PENDING'
     meeting.error_code = None
     meeting.error_message = None
@@ -1376,7 +1450,7 @@ def export_template_word(meeting_id):
 @jwt_required()
 def model_health():
     """模型健康检查"""
-    return jsonify(get_model_health())
+    return jsonify(get_model_health(engine=request.args.get("recognitionEngine", "local")))
 
 
 @meetings_bp.route('/voiceprint/settings', methods=['GET'])
@@ -1386,7 +1460,7 @@ def get_voiceprint_settings():
     user_id = int(get_jwt_identity())
     row = VoiceprintSetting.query.filter_by(user_id=user_id).first()
     if not row:
-        row = VoiceprintSetting(user_id=user_id, auto_label_enabled=True, sync_labels_enabled=True, sample_count=2)
+        row = VoiceprintSetting(user_id=user_id, auto_label_enabled=True, sync_labels_enabled=True, sample_count=SpeakerProfile.query.filter_by(user_id=user_id).count())
         db.session.add(row)
         db.session.commit()
     return jsonify(row.to_dict())
@@ -1448,7 +1522,13 @@ def register_speaker():
     if not audio_b64:
         return jsonify({'error': '请提供音频样本 (audio_base64)'}), 400
 
-    duplicate = SpeakerProfile.query.filter_by(user_id=user_id, name=name).first()
+    try:
+        engine = requested_engine(data)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    scope = (SpeakerProfile.cloud_speak_id.is_not(None) if engine == 'volcengine'
+             else SpeakerProfile.cloud_speak_id.is_(None))
+    duplicate = SpeakerProfile.query.filter_by(user_id=user_id, name=name).filter(scope).first()
     if duplicate is not None:
         return jsonify({'error': f'声纹「{name}」已存在，请改名或先删除旧档案'}), 422
 
@@ -1458,6 +1538,31 @@ def register_speaker():
         return jsonify({'error': '音频 base64 解码失败'}), 400
     if len(audio_bytes) < _VOICEPRINT_MIN_AUDIO_BYTES:
         return jsonify({'error': '音频样本过小，请录制至少 3 秒清晰语音'}), 422
+
+    if engine == 'volcengine':
+        # Only the alias leaves this server. Never reuse a local embedding,
+        # upload the local display name or implicitly export a past sample.
+        alias = 'vp_' + uuid4().hex
+        if len(audio_bytes) > 10 * 1024 * 1024:
+            return jsonify(error='声纹样本过大，请录制 5 至 30 秒清晰语音'), 422
+        try:
+            speak_id = volcengine.register_sample(audio_bytes, alias)
+        except volcengine.VolcError as exc:
+            return jsonify(error=str(exc)), 502 if exc.retryable else 422
+        profile = SpeakerProfile(user_id=user_id, name=name, cloud_speak_id=speak_id,
+                                 cloud_app_id=volcengine.app_id(), cloud_alias=alias)
+        db.session.add(profile)
+        try:
+            _update_sample_stats(user_id)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            try:
+                volcengine.remove_sample(speak_id)
+            except volcengine.VolcError:
+                _logger.error("声纹本地保存失败，需在火山控制台清理未关联样本 %s", alias)
+            raise
+        return jsonify(profile.to_dict()), 201
 
     # 时长粗校验：尽量提前给用户更明确的反馈；失败时静默退回 embedding 提取兜底。
     try:
@@ -1493,7 +1598,7 @@ def register_speaker():
         try:
             upload_root = current_app.config.get('UPLOAD_DIR')
             if upload_root:
-                ext = audio_format or 'wav'
+                ext = audio_format if audio_format in ALLOWED_AUDIO_EXT else 'wav'
                 object_key = f'voiceprints/{user_id}/{profile.id}.{ext}'
                 full_path = os.path.join(upload_root, object_key)
                 os.makedirs(os.path.dirname(full_path), exist_ok=True)
@@ -1503,13 +1608,17 @@ def register_speaker():
         except Exception as exc:
             _logger.warning('register_speaker 样本落盘失败: %s', exc)
 
-    settings = VoiceprintSetting.query.filter_by(user_id=user_id).first()
-    if settings:
-        settings.sample_count = (settings.sample_count or 0) + 1
-        settings.last_sample_at = now_china()
-
+    _update_sample_stats(user_id)
     db.session.commit()
     return jsonify(profile.to_dict()), 201
+
+
+def _update_sample_stats(user_id):
+    db.session.flush()
+    settings = VoiceprintSetting.query.filter_by(user_id=user_id).first()
+    if settings:
+        settings.sample_count = SpeakerProfile.query.filter_by(user_id=user_id).count()
+        settings.last_sample_at = now_china()
 
 
 @meetings_bp.route('/speakers/<int:speaker_id>', methods=['PATCH'])
@@ -1533,6 +1642,8 @@ def update_speaker(speaker_id):
             SpeakerProfile.user_id == user_id,
             SpeakerProfile.name == name,
             SpeakerProfile.id != profile.id,
+            (SpeakerProfile.cloud_speak_id.is_not(None) if profile.cloud_speak_id
+             else SpeakerProfile.cloud_speak_id.is_(None)),
         ).first()
         if duplicate is not None:
             return jsonify({'error': f'声纹「{name}」已存在'}), 422
@@ -1551,6 +1662,14 @@ def delete_speaker(speaker_id):
     if not profile:
         return jsonify({'error': '说话人不存在'}), 404
 
+    if profile.cloud_speak_id:
+        if not profile.cloud_app_id or profile.cloud_app_id != volcengine.app_id():
+            return jsonify(error='请切回登记此声纹时使用的火山应用'), 409
+        try:
+            volcengine.remove_sample(profile.cloud_speak_id)
+        except volcengine.VolcError as exc:
+            return jsonify(error=str(exc)), 502
+
     # 顺手清理样本文件，避免留下孤儿文件。
     sample_path = (profile.sample_audio_path or '').strip()
     if sample_path.startswith('/uploads/'):
@@ -1564,6 +1683,7 @@ def delete_speaker(speaker_id):
             _logger.warning('delete_speaker 样本清理失败: %s', exc)
 
     db.session.delete(profile)
+    _update_sample_stats(user_id)
     db.session.commit()
     return jsonify({'ok': True})
 
@@ -1704,7 +1824,7 @@ def _resolve_user_meeting_pk(meeting_id, user_id):
     if meeting_id in (None, '', 0, '0'):
         return None
     try:
-        meeting_pk = _normalize_meeting_pk(meeting_id)
+        meeting_pk = int(str(meeting_id).strip().removeprefix("m_"))
     except (TypeError, ValueError):
         return None
     meeting = Meeting.query.filter_by(id=meeting_pk, user_id=user_id).first()
@@ -1767,13 +1887,15 @@ def upsert_folio_record():
     file_size = _folio_record_file_size(data.get('fileSize'))
     file_index = _folio_record_file_index(data.get('fileIndex'))
 
-    record = FolioOfflineRecord.query.filter_by(
-        user_id=user_id,
-        device_id=device_id,
-        folio_file_name=file_name,
-        file_size=file_size,
-        file_index=file_index,
-    ).first()
+    identity = FolioOfflineRecord.query.filter_by(
+        user_id=user_id, device_id=device_id, folio_file_name=file_name, file_index=file_index,
+    )
+    if data.get('fileSize') is not None:
+        identity = identity.filter_by(file_size=file_size)
+    candidates = identity.limit(2).all()
+    if len(candidates) > 1:
+        return jsonify(error='存在同名不同大小的录音，请提供 fileSize'), 409
+    record = candidates[0] if candidates else None
     if not record:
         record = FolioOfflineRecord(
             user_id=user_id,

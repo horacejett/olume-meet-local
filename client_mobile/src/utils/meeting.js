@@ -3,6 +3,7 @@ const STATUS_MAP = {
   CREATED: { key: 'processing', label: '处理中' },
   UPLOADED: { key: 'processing', label: '处理中' },
   QUEUED: { key: 'processing', label: '排队中' },
+  RECORDING: { key: 'recording', label: '仅录音' },
   PAUSED: { key: 'recording', label: '已暂停' },
   PROCESSING: { key: 'processing', label: '处理中' },
   TRANSCRIBING: { key: 'recording', label: '转写中' },
@@ -12,7 +13,7 @@ const STATUS_MAP = {
 
 /** 会议列表 Tab 与后端 status 的归类映射 */
 export const MEETING_TAB_STATUS_GROUPS = Object.freeze({
-  progress: ['CREATED', 'UPLOADED', 'QUEUED', 'TRANSCRIBING', 'PAUSED', 'PROCESSING'],
+  progress: ['CREATED', 'UPLOADED', 'QUEUED', 'RECORDING', 'TRANSCRIBING', 'PAUSED', 'PROCESSING'],
   done: ['COMPLETED'],
   failed: ['FAILED', 'INTERRUPTED'],
 })
@@ -164,11 +165,13 @@ export function meetingNeedsPassword(row) {
 
 export function buildMeetingTarget(row) {
   const meetingId = encodeURIComponent(String(row.id))
+  const active = ['CREATED', 'RECORDING', 'PAUSED', 'TRANSCRIBING'].includes(row.status)
+  const capturing = active && !row.audioUrl && !row.endedAt && !row.audioFiles?.length
+  if (row.sourceType === 'REALTIME' && (row.hasPendingRecording || capturing)) {
+    return `/pages/meeting/recording?id=${meetingId}`
+  }
   if (row.status === 'INTERRUPTED') {
     return `/pages/meeting/interrupted?id=${meetingId}`
-  }
-  if (row.status === 'TRANSCRIBING' && row.sourceType === 'REALTIME') {
-    return `/pages/meeting/recording?id=${meetingId}`
   }
   return `/pages/meeting/detail?id=${meetingId}`
 }

@@ -20,7 +20,6 @@ WebSocket 端点（实时 ASR 主链路，2026-05-13 新增以替代 Qwen3-ASR�
 from __future__ import annotations
 
 import base64
-import http.client
 import json
 import logging
 import math
@@ -33,7 +32,6 @@ import threading
 import uuid
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
 # 未命中预录声纹时的占位发言人名：天干（甲乙丙丁戊己庚辛壬癸）。
 # 与主服务 services/realtime_speaker.py:speaker_label 保持一致。
@@ -108,6 +106,7 @@ if str(SERVER_DIR) not in sys.path:
 
 from flask import Flask, jsonify, request as flask_request
 from flask_sock import Sock
+from services import qwen_asr_config
 
 app = Flask(__name__)
 sock = Sock(app)
@@ -519,11 +518,7 @@ def _parse_qwen_asr_text(raw: str) -> str:
 
 
 def _qwen_asr_offline_endpoint() -> str:
-    return (
-        os.getenv("QWEN_ASR_ENDPOINT_FOR_OFFLINE")
-        or os.getenv("VLLM_ASR_ENDPOINT", "").replace("/v1/chat/completions", "/v1/audio/transcriptions")
-        or "http://127.0.0.1:8000/v1/audio/transcriptions"
-    ).strip()
+    return qwen_asr_config.endpoint()
 
 
 def _offline_qwen_extra_sampling() -> dict:
@@ -568,7 +563,8 @@ def _call_qwen_asr(wav_path: str) -> str:
         return ""
 
     endpoint = _qwen_asr_offline_endpoint()
-    model_name = (os.getenv("QWEN_ASR_MODEL_NAME") or "Qwen/Qwen3-ASR-1.7B").strip()
+    model_name = qwen_asr_config.model_name()
+    vllm = qwen_asr_config.api_style() == "vllm"
     language = (os.getenv("QWEN_ASR_LANGUAGE") or "zh").strip() or "zh"
     # 离线允许给一点随机性打破贪心 loop；环境变量名特意与实时区分。
     temperature = float(os.getenv("QWEN_ASR_OFFLINE_TEMPERATURE")
@@ -577,7 +573,7 @@ def _call_qwen_asr(wav_path: str) -> str:
     qwen_hotwords = _qwen_hotwords()
     timeout = int(os.getenv("QWEN_ASR_OFFLINE_TIMEOUT_SEC", "60"))
     max_tokens = int(os.getenv("QWEN_ASR_OFFLINE_MAX_TOKENS") or "384")
-    extras = _offline_qwen_extra_sampling()
+    extras = _offline_qwen_extra_sampling() if vllm else {}
     hotword_prompt = _qwen_hotword_prompt(qwen_hotwords)
 
     # vLLM Speech-to-Text 认 ``max_completion_tokens``；旧版/部分 fork 仍读 ``max_tokens``。
@@ -587,11 +583,13 @@ def _call_qwen_asr(wav_path: str) -> str:
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{model_name}\r\n".encode(),
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"temperature\"\r\n\r\n{temperature}\r\n".encode(),
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\n{language}\r\n".encode(),
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"max_completion_tokens\"\r\n\r\n{max_tokens}\r\n".encode(),
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"max_tokens\"\r\n\r\n{max_tokens}\r\n".encode(),
     ]
+    if vllm:
+        parts.extend([
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"max_completion_tokens\"\r\n\r\n{max_tokens}\r\n".encode(),
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"max_tokens\"\r\n\r\n{max_tokens}\r\n".encode(),
+        ])
     if hotword_prompt:
-        logger.info("[Qwen-ASR] offline hotwords=%s", qwen_hotwords)
         parts.append(
             f"--{boundary}\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\n{hotword_prompt}\r\n".encode(),
         )
@@ -609,33 +607,19 @@ def _call_qwen_asr(wav_path: str) -> str:
     ])
     body = b"".join(parts)
 
-    parsed = urlparse(endpoint)
-    token = (os.getenv("LOCAL_MODEL_TOKEN") or "").strip()
-    headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-
+    chat_endpoint = qwen_asr_config.chat_endpoint()
     try:
-        if parsed.scheme == "https":
-            conn = http.client.HTTPSConnection(parsed.hostname, parsed.port or 443, timeout=timeout)
-        else:
-            conn = http.client.HTTPConnection(parsed.hostname, parsed.port or 80, timeout=timeout)
-        conn.request("POST", parsed.path, body=body, headers=headers)
-        resp = conn.getresponse()
-        data = json.loads(resp.read().decode("utf-8") or "{}")
-        conn.close()
-        raw_text = str(data.get("text") or "").strip()
-        if raw_text:
-            return _clamp_qwen_asr_text(_parse_qwen_asr_text(raw_text))
-    except Exception as e:
-        logger.warning("[Qwen-ASR] transcriptions 端点失败，回退 chat/completions: %s", e)
+        data = json.loads(qwen_asr_config.request(
+            endpoint, timeout=timeout, body=body, content_type=f"multipart/form-data; boundary={boundary}",
+        ))
+        if not isinstance(data.get("text"), str):
+            raise ValueError("Qwen ASR 结果缺少 text 字段")
+        return _clamp_qwen_asr_text(_parse_qwen_asr_text(data["text"].strip()))
+    except Exception as exc:
+        if not chat_endpoint:
+            raise
+        logger.warning("[Qwen-ASR] 转写接口失败 (%s)，尝试同一服务的 chat/completions", type(exc).__name__)
 
-    # Fallback: non-streaming chat/completions
-    chat_endpoint = (
-        os.getenv("VLLM_ASR_ENDPOINT")
-        or os.getenv("LOCAL_REALTIME_ASR_ENDPOINT")
-        or "http://127.0.0.1:8000/v1/chat/completions"
-    ).strip()
     audio_b64 = base64.b64encode(wav_bytes).decode()
 
     if language.lower().startswith("zh"):
@@ -666,25 +650,12 @@ def _call_qwen_asr(wav_path: str) -> str:
         chat_payload.update(extras)
         chat_payload["extra_body"] = {**chat_payload.get("extra_body", {}), **extras}
     chat_body = json.dumps(chat_payload).encode()
-    chat_headers = {"Content-Type": "application/json"}
-    if token:
-        chat_headers["Authorization"] = f"Bearer {token}"
+    data = json.loads(qwen_asr_config.request(
+        chat_endpoint, timeout=timeout, body=chat_body, content_type="application/json",
+    ))
+    raw_text = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+    return _clamp_qwen_asr_text(_parse_qwen_asr_text(raw_text))
 
-    try:
-        parsed_chat = urlparse(chat_endpoint)
-        if parsed_chat.scheme == "https":
-            conn = http.client.HTTPSConnection(parsed_chat.hostname, parsed_chat.port or 443, timeout=timeout)
-        else:
-            conn = http.client.HTTPConnection(parsed_chat.hostname, parsed_chat.port or 80, timeout=timeout)
-        conn.request("POST", parsed_chat.path, body=chat_body, headers=chat_headers)
-        resp = conn.getresponse()
-        data = json.loads(resp.read().decode("utf-8"))
-        conn.close()
-        raw_text = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
-        return _clamp_qwen_asr_text(_parse_qwen_asr_text(raw_text))
-    except Exception as e:
-        logger.error("[Qwen-ASR] chat/completions 也失败: %s", e)
-        return ""
 
 
 def _merge_same_speaker_segments(
@@ -1086,7 +1057,7 @@ def _transcribe_segments_with_qwen(
                 _truncate(fallback_text, 60),
             )
     if require_success and segments and success_count <= 0:
-        raise RuntimeError("OFFLINE_ASR_USE_QWEN 已启用，但 Qwen3-ASR 没有成功重转任何片段，请检查 8000 端口服务")
+        raise RuntimeError("OFFLINE_ASR_USE_QWEN 已启用，但 Qwen3-ASR 没有成功重转任何片段，请检查 QWEN_ASR_ENDPOINT_FOR_OFFLINE 和模型名")
     return segments
 
 
@@ -1774,10 +1745,11 @@ def health():
         return jsonify({"status": "error", "detail": str(e)}), 503
 
     speaker_embedding = _speaker_embedding_health()
-    streaming_status = _streaming_model_health()
+    streaming_status = (_streaming_model_health() if _env_flag("REALTIME_TRANSCRIPTION_ALLOWED", default=True)
+                        else {"status": "disabled"})
     overall_ok = (
         speaker_embedding.get("status") == "ok"
-        and streaming_status.get("status") == "ok"
+        and streaming_status.get("status") in ("ok", "disabled")
     )
     payload = {
         "status": "ok" if overall_ok else "error",
@@ -1954,6 +1926,9 @@ def ws_asr_streaming(ws):  # noqa: C901 – 实时握手 + 推理循环本身较
       启发式带来的批次错位。
     - 任何异常都 catch + 回 error；连接关闭时即使没有 final 也照常清理。
     """
+    if not _env_flag("REALTIME_TRANSCRIPTION_ALLOWED", default=True):
+        ws.send(json.dumps({"type": "error", "message": "实时转写已停用"}))
+        return
     session_id = str(uuid.uuid4())
     cache: dict = {}
     chunk_size = _streaming_default_chunk_size()

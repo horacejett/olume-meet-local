@@ -12,9 +12,12 @@ class MeetingFinalizePlan:
     summary_status: str
 
 
-def plan_meeting_finalize(source_type: str | None, has_local_audio: bool) -> MeetingFinalizePlan:
+def plan_meeting_finalize(
+    source_type: str | None, has_local_audio: bool, *,
+    retry_realtime_transcription: bool = False, transcript_only: bool = False,
+) -> MeetingFinalizePlan:
     normalized = (source_type or "").strip().upper()
-    if has_local_audio and normalized != "REALTIME":
+    if has_local_audio and (normalized != "REALTIME" or retry_realtime_transcription):
         return MeetingFinalizePlan(
             run_offline_processing=True,
             status="TRANSCRIBING",
@@ -25,5 +28,5 @@ def plan_meeting_finalize(source_type: str | None, has_local_audio: bool) -> Mee
         run_offline_processing=False,
         status="COMPLETED",
         processing_progress=100,
-        summary_status="GENERATING",
+        summary_status="IDLE" if transcript_only else "GENERATING",
     )

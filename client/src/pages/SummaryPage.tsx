@@ -59,6 +59,7 @@ function PanelGeneratingOverlay({
 
 function getProcessingOverlayMessage(summaryStatus: string, meetingStatus: string) {
   if (summaryStatus === 'GENERATING') return 'AI 总结生成中...'
+  if (meetingStatus === 'QUEUED') return '录音已保存，正在排队等待转写…'
   if (meetingStatus === 'TRANSCRIBING') return '会议转写中...'
   return '加载中...'
 }
@@ -77,6 +78,9 @@ export default function SummaryPage() {
   const [searchParams] = useSearchParams()
   const meetingId = searchParams.get('meetingId') || ''
   const [mode, setMode] = useState<'all' | 'focus' | 'transcript'>('all')
+  const [cloud, setCloud] = useState(false)
+  const engineLabel = cloud ? '火山引擎转写' : '本地转写'
+  const [retrying, setRetrying] = useState(false)
   const [meetingTitle, setMeetingTitle] = useState('会议纪要详情')
   const [meetingAudioUrl, setMeetingAudioUrl] = useState('')
   const [meetingAudioFileName, setMeetingAudioFileName] = useState('')
@@ -135,7 +139,7 @@ export default function SummaryPage() {
   const showContentOverlay = useMemo(() => {
     if (loading) return true
     if (summaryProcessingStatus === 'GENERATING') return true
-    if (meetingProcessingStatus === 'TRANSCRIBING') return true
+    if (['QUEUED', 'TRANSCRIBING'].includes(meetingProcessingStatus)) return true
     return false
   }, [loading, summaryProcessingStatus, meetingProcessingStatus])
 
@@ -174,6 +178,9 @@ export default function SummaryPage() {
     setError('')
     try {
       const detail = await meetingApi.detail(meetingId)
+      setCloud(detail.recognitionEngine === 'volcengine')
+      setMeetingProcessingStatus(detail.status)
+      setSummaryProcessingStatus(detail.summaryStatus || 'IDLE')
       setMeetingTitle(detail.title || '会议纪要详情')
       setMeetingAudioUrl(detail.audioUrl || '')
       setMeetingAudioFileName(detail.audioFileName || '')
@@ -182,6 +189,12 @@ export default function SummaryPage() {
       setMeetingSummaryTemplateName(detail.summaryTemplateName || null)
       setSegments(detail.focusSegments || [])
       setTranscripts(detail.transcripts || [])
+      if (detail.status === 'FAILED') setError(detail.errorMessage || '转写失败，请重试')
+      if (detail.taskType === 'TRANSCRIPT_ONLY' && detail.summaryStatus !== 'COMPLETED') {
+        setMode('transcript')
+        return
+      }
+      if (['QUEUED', 'TRANSCRIBING', 'FAILED'].includes(detail.status)) return
       const [allResp, focusResp] = await Promise.all([
         summaryApi.getSummary(meetingId, 'all'),
         summaryApi.getSummary(meetingId, 'focus'),
@@ -232,6 +245,22 @@ export default function SummaryPage() {
   const prevStatusRef = useRef<string | null>(null)
   const prevSummaryStatusRef = useRef<string | null>(null)
 
+  async function retryTranscription() {
+    if (!meetingId || retrying) return
+    setRetrying(true)
+    try {
+      const { meeting } = await meetingApi.startProcessing(meetingId)
+      setMeetingProcessingStatus(meeting.status)
+      prevStatusRef.current = meeting.status
+      setError('')
+      if (meeting.status === 'COMPLETED') await load()
+    } catch (err) {
+      setError((err as { response?: { data?: { error?: string } } })?.response?.data?.error || '提交转写失败，请稍后重试')
+    } finally {
+      setRetrying(false)
+    }
+  }
+
   const applyProcessingStatus = useCallback(
     (status: {
       status: string
@@ -241,8 +270,8 @@ export default function SummaryPage() {
       setMeetingProcessingStatus(status.status)
       setSummaryProcessingStatus(status.summaryStatus)
 
-      if (status.summaryStatus === 'FAILED') {
-        setError(status.errorMessage || 'AI 总结生成失败，可重试')
+      if (status.status === 'FAILED' || status.summaryStatus === 'FAILED') {
+        setError(status.errorMessage || (status.status === 'FAILED' ? '转写失败，请重试' : 'AI 总结生成失败，可重试'))
         prevSummaryStatusRef.current = status.summaryStatus
         prevStatusRef.current = status.status
         return
@@ -254,7 +283,7 @@ export default function SummaryPage() {
 
       const summaryJustCompleted =
         prevSummaryStatusRef.current === 'GENERATING' && status.summaryStatus === 'COMPLETED'
-      const meetingJustCompleted = status.status === 'COMPLETED' && prevStatusRef.current === 'TRANSCRIBING'
+      const meetingJustCompleted = status.status === 'COMPLETED' && ['TRANSCRIBING', 'QUEUED'].includes(prevStatusRef.current || '')
       if (summaryJustCompleted || meetingJustCompleted) void load()
 
       prevSummaryStatusRef.current = status.summaryStatus
@@ -312,6 +341,16 @@ export default function SummaryPage() {
     }
   }, [meetingAudioUrl])
 
+  function startPlayback(el: HTMLAudioElement) {
+    // The server-signed URL must reach the audio element with its full query string.
+    void el.play().then(() => setAudioPlaying(!el.paused)).catch(() => {
+      setAudioPlaying(false)
+      setFocusPlayingSegmentId(null)
+      focusPlayEndTimeRef.current = null
+      setError('无法播放录音。若播放链接已过期，请刷新页面后重试。')
+    })
+  }
+
   function togglePlay() {
     const el = audioRef.current
     if (!el) return
@@ -321,8 +360,7 @@ export default function SummaryPage() {
       setFocusPlayingSegmentId(null)
       focusPlayEndTimeRef.current = null
     } else {
-      void el.play()
-      setAudioPlaying(true)
+      startPlayback(el)
     }
   }
 
@@ -398,8 +436,7 @@ export default function SummaryPage() {
     el.currentTime = Math.max(0, startMs / 1000)
     focusPlayEndTimeRef.current = endMs != null ? endMs / 1000 : null
     setFocusPlayingSegmentId(segmentId)
-    void el.play()
-    setAudioPlaying(true)
+    startPlayback(el)
   }
 
   async function regenerate() {
@@ -691,10 +728,10 @@ export default function SummaryPage() {
         <main className="flex-1 max-w-7xl mx-auto w-full px-6 py-4 pb-32">
           {/* Title Section */}
           <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 mb-4">
-            <div className="space-y-3">
+            <div className="space-y-3 min-w-0 max-w-full">
               <div className="inline-flex items-center gap-2 px-3 py-1 glass-button rounded-full">
                 <span className="material-symbols-outlined text-primary text-sm">verified_user</span>
-                <span className="text-[10px] font-bold text-primary tracking-wider uppercase">国产化安全离线处理模式</span>
+                <span className="text-[10px] font-bold text-primary tracking-wider uppercase">{loading ? '会议转写' : engineLabel}</span>
               </div>
               {editingTitle ? (
                 <div className="flex items-center gap-2">
@@ -739,7 +776,7 @@ export default function SummaryPage() {
                   </button>
                 </div>
               )}
-              <div className="flex items-center gap-6 text-slate-500 text-sm">
+              <div className="flex flex-wrap items-center gap-3 text-slate-500 text-sm [overflow-wrap:anywhere]">
                 <span className="flex items-center gap-2">
                   <span className="material-symbols-outlined text-base">calendar_today</span>
                   {allSummary?.updatedAt ? new Date(allSummary.updatedAt).toLocaleDateString('zh-CN') : '---'}
@@ -760,6 +797,7 @@ export default function SummaryPage() {
             <div className="flex items-center gap-3">
               <button
                 className="glass-button h-9 px-4 rounded-lg text-sm font-medium text-slate-600 hover:text-primary transition-colors"
+                disabled={showContentOverlay || meetingProcessingStatus === 'FAILED'}
                 onClick={() => void regenerate()}
               >
                 重新生成
@@ -774,7 +812,13 @@ export default function SummaryPage() {
           </div>
 
           {statusText && <p className="text-xs text-primary mb-2">{statusText}</p>}
-          {error && !showContentOverlay && <p className="text-xs text-rose-600 mb-2">{error}</p>}
+          {error && !showContentOverlay && <p className="text-sm text-rose-700 mb-2" role="alert">{error}</p>}
+          {['FAILED', 'UPLOADED'].includes(meetingProcessingStatus) && meetingAudioUrl && (
+            <button type="button" className="glass-button mb-3 text-primary px-4 py-2 rounded-lg text-sm font-bold" disabled={retrying}
+              onClick={() => void retryTranscription()}>
+              {retrying ? '正在提交…' : meetingProcessingStatus === 'FAILED' ? '重试转写' : '开始转写'}
+            </button>
+          )}
 
           {/* ── Grid Layout ── */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -788,7 +832,7 @@ export default function SummaryPage() {
                 </h3>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-bold text-slate-400 bg-white/40 border border-white/60 px-2 py-0.5 rounded">
-                    OFFLINE CORE V4.2
+                    本地总结
                   </span>
                   <button
                     className="glass-button px-3 py-1 rounded-md text-xs font-bold text-primary flex items-center gap-1.5"
@@ -801,22 +845,22 @@ export default function SummaryPage() {
               </div>
 
               {/* Tab switcher */}
-              <div className="-mt-1 px-2 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 glass-button rounded-full p-1 border border-white/60">
+              <div className="-mt-1 px-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1 sm:gap-2 whitespace-nowrap glass-button rounded-full p-1 border border-white/60">
                   <button
-                    className={`px-3 py-1.5 rounded-full text-xs font-extrabold ${mode === 'all' ? 'bg-primary text-white shadow shadow-primary/20' : 'text-slate-500 hover:text-primary transition-colors'}`}
+                    className={`px-2 sm:px-3 py-1.5 rounded-full text-xs font-extrabold ${mode === 'all' ? 'bg-primary text-white shadow shadow-primary/20' : 'text-slate-500 hover:text-primary transition-colors'}`}
                     onClick={() => setMode('all')}
                   >
                     全程总结
                   </button>
                   <button
-                    className={`px-3 py-1.5 rounded-full text-xs font-extrabold ${mode === 'focus' ? 'bg-primary text-white shadow shadow-primary/20' : 'text-slate-500 hover:text-primary transition-colors'}`}
+                    className={`px-2 sm:px-3 py-1.5 rounded-full text-xs font-extrabold ${mode === 'focus' ? 'bg-primary text-white shadow shadow-primary/20' : 'text-slate-500 hover:text-primary transition-colors'}`}
                     onClick={() => setMode('focus')}
                   >
                     重点总结
                   </button>
                   <button
-                    className={`px-3 py-1.5 rounded-full text-xs font-extrabold ${mode === 'transcript' ? 'bg-primary text-white shadow shadow-primary/20' : 'text-slate-500 hover:text-primary transition-colors'}`}
+                    className={`px-2 sm:px-3 py-1.5 rounded-full text-xs font-extrabold ${mode === 'transcript' ? 'bg-primary text-white shadow shadow-primary/20' : 'text-slate-500 hover:text-primary transition-colors'}`}
                     onClick={() => setMode('transcript')}
                   >
                     全程转录
@@ -920,12 +964,12 @@ export default function SummaryPage() {
                     编辑总结
                   </button>
 
-                  {/* 数据主权保障 */}
+                  {/* 音频处理方式 */}
                   <div className="glass-panel bg-primary/5 rounded-xl p-5 flex items-start gap-4 border-primary/10">
                     <span className="material-symbols-outlined text-primary text-2xl">shield_person</span>
                     <div className="text-[12px] leading-relaxed">
-                      <span className="font-bold text-slate-800 block mb-1">数据主权保障</span>
-                      所有的音频转录与摘要提取均在本地计算单元完成，完全物理隔离外部网络通讯。
+                      <span className="font-bold text-slate-800 block mb-1">音频处理方式</span>
+                      {cloud ? '音频经临时中转发送至火山引擎转写并区分说话人，纪要由本地模型生成。' : '音频转写和纪要生成均在本地完成。'}
                     </div>
                   </div>
                 </div>
@@ -1311,28 +1355,29 @@ export default function SummaryPage() {
 
         {/* ── Bottom Audio Player Bar ── */}
         {meetingAudioUrl && (
-          <div className="fixed bottom-0 left-0 right-0 p-6 z-50 pointer-events-none">
+          <div className="fixed bottom-12 sm:bottom-0 left-0 right-0 p-2 sm:p-6 z-50 pointer-events-none">
             <div className="max-w-4xl mx-auto pointer-events-auto">
-              <div className="glass-panel rounded-2xl px-8 py-4 flex items-center gap-8 shadow-2xl border-white/50">
-                <div className="flex items-center gap-4 shrink-0">
-                  <button className="text-slate-500 hover:text-primary transition-colors" onClick={() => seekBy(-10)}>
+              <div className="glass-panel rounded-2xl px-3 sm:px-8 py-3 sm:py-4 flex items-center gap-3 sm:gap-8 shadow-2xl border-white/50">
+                <div className="flex items-center gap-1 sm:gap-4 shrink-0">
+                  <button aria-label="后退十秒" className="text-slate-500 hover:text-primary transition-colors" onClick={() => seekBy(-10)}>
                     <span className="material-symbols-outlined text-2xl">replay_10</span>
                   </button>
                   <button
                     className="btn-shimmer size-12 rounded-full bg-primary text-white flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-lg shadow-primary/30"
+                    aria-label={audioPlaying ? '暂停录音' : '播放录音'}
                     onClick={togglePlay}
                   >
                     <span className="material-symbols-outlined text-3xl fill-1">{audioPlaying ? 'pause' : 'play_arrow'}</span>
                   </button>
-                  <button className="text-slate-500 hover:text-primary transition-colors" onClick={() => seekBy(10)}>
+                  <button aria-label="前进十秒" className="text-slate-500 hover:text-primary transition-colors" onClick={() => seekBy(10)}>
                     <span className="material-symbols-outlined text-2xl">forward_10</span>
                   </button>
                 </div>
 
-                <div className="flex-1 flex flex-col gap-1.5">
+                <div className="min-w-0 flex-1 flex flex-col gap-1.5">
                   <div className="flex justify-between items-center text-[10px] font-bold text-slate-400 tabular-nums">
                     <span>{formatAudioTime(audioCurrentTime)}</span>
-                    <span className="text-slate-800">正在播放：{meetingTitle}</span>
+                    <span className="text-slate-800 hidden md:inline truncate px-2">{meetingTitle}</span>
                     <span>{formatAudioTime(audioDuration || meetingAudioDurationSec)}</span>
                   </div>
                   <div
@@ -1355,7 +1400,7 @@ export default function SummaryPage() {
                 </div>
 
                 <div className="flex items-center gap-6 shrink-0">
-                  <div className="flex items-center gap-2">
+                  <div className="hidden md:flex items-center gap-2">
                     <span className="material-symbols-outlined text-slate-400 text-xl">volume_up</span>
                     <div
                       className="w-16 h-1 bg-slate-200/50 rounded-full cursor-pointer relative"
@@ -1368,7 +1413,7 @@ export default function SummaryPage() {
                       <div className="h-full bg-slate-500 rounded-full" style={{ width: `${audioVolume * 100}%` }} />
                     </div>
                   </div>
-                  <div className="h-8 w-px bg-slate-300/30" />
+                  <div className="hidden md:block h-8 w-px bg-slate-300/30" />
                   <div className="relative">
                     <button
                       className="flex items-center gap-1 glass-button px-2 py-1 rounded-lg text-[10px] font-bold text-slate-600 cursor-pointer hover:bg-white/50"

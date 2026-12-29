@@ -35,6 +35,9 @@ class SpeakerProfile(db.Model):
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
     name = db.Column(db.String(128), nullable=False)
+    cloud_app_id = db.Column(db.String(128), nullable=True)
+    cloud_speak_id = db.Column(db.String(128), nullable=True)
+    cloud_alias = db.Column(db.String(64), nullable=True)
     embedding_json = db.Column(db.Text, nullable=True)
     sample_audio_path = db.Column(db.String(512), nullable=True)
     created_at = db.Column(db.DateTime, default=now_china, nullable=False)
@@ -59,7 +62,8 @@ class SpeakerProfile(db.Model):
         return {
             "id": self.id,
             "name": self.name,
-            "hasEmbedding": bool(self.embedding_json),
+            "hasEmbedding": bool(self.embedding_json or self.cloud_speak_id),
+            "recognitionEngine": "volcengine" if self.cloud_speak_id else "local",
             "createdAt": self.created_at.isoformat() if self.created_at else None,
             "updatedAt": self.updated_at.isoformat() if self.updated_at else None,
         }

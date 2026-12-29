@@ -7,6 +7,7 @@
       <text class="nav-title">纪要详情</text>
       <view class="nav-right">
         <view
+          v-if="!transcriptOnly && !processingFailed"
           class="nav-action action-primary"
           :class="{ 'action-disabled': !isExportReady }"
           @tap="onExportTap"
@@ -61,14 +62,17 @@
         <view v-if="errorMsg" class="error-hint">
           <text class="error-hint-text">{{ errorMsg }}</text>
         </view>
+        <button v-if="canRetryProcessing" class="processing-retry" :disabled="retrying" @tap="retryProcessing">
+          {{ retrying ? '正在提交…' : (meeting.recognitionEngine === 'volcengine' ? '重试火山引擎转写' : '重试本地转写') }}
+        </button>
       </view>
 
       <view class="tab-bar">
-        <view class="tab-item" :class="activeTab === 'all' ? 'tab-active' : 'tab-inactive'" @tap="setActiveTab('all')">
+        <view v-if="!transcriptOnly" class="tab-item" :class="activeTab === 'all' ? 'tab-active' : 'tab-inactive'" @tap="setActiveTab('all')">
           <text>全程总结</text>
         </view>
         <view class="tab-item" :class="activeTab === 'focus' ? 'tab-active' : 'tab-inactive'" @tap="setActiveTab('focus')">
-          <text>重点总结</text>
+          <text>{{ transcriptOnly ? '重点段' : '重点总结' }}</text>
         </view>
         <view class="tab-item" :class="activeTab === 'transcript' ? 'tab-active' : 'tab-inactive'" @tap="setActiveTab('transcript')">
           <text>全程转录</text>
@@ -112,7 +116,7 @@
           <text class="tab-loading-text">{{ summaryLoadingText }}</text>
         </view>
 
-        <block v-else>
+        <block v-else-if="!transcriptOnly">
         <view v-if="!editing" class="summary-card">
           <view class="card-header">
             <text class="card-title">{{ activeTab === 'focus' ? '重点主题' : '会议主题' }}</text>
@@ -425,6 +429,7 @@
 import {
   getMeetingDetail,
   getProcessingStatus,
+  startProcessing,
   getSummary,
   exportSummaryWord,
   meetingQA,
@@ -433,6 +438,7 @@ import {
   updateSummary,
 } from '@/api/meeting'
 import { formatOffsetMmSs, buildSpeakerDisplayMap, speakerDisplayName, parseMeetingDate } from '@/utils/meeting'
+import { confirmCloudRecognition } from '@/utils/recognition'
 import { resolveApiUrl } from '@/utils/request'
 
 function listToText(list) {
@@ -467,6 +473,7 @@ export default {
       wordEditing: false,
       wordExporting: false,
       loading: false,
+      retrying: false,
       saving: false,
       pushingTodos: false,
       editing: false,
@@ -548,6 +555,15 @@ export default {
       const minutes = Math.round(sec / 60)
       return `全程 ${minutes}分`
     },
+    transcriptOnly() {
+      return this.meeting.taskType === 'TRANSCRIPT_ONLY'
+    },
+    processingFailed() {
+      return this.meeting.status === 'FAILED' || this.meeting.status === 'UPLOADED'
+    },
+    canRetryProcessing() {
+      return this.processingFailed && !!this.meeting.audioUrl && !String(this.meetingId).startsWith('guest-')
+    },
     isExportReady() {
       if (!this.meetingId) return false
       if (this.meeting.status !== 'COMPLETED') return false
@@ -567,11 +583,12 @@ export default {
     },
     // 总结 tab（全程/重点）：模型转录或 AI 总结仍在进行、数据未就绪时显示局部 loading
     summaryLoading() {
+      if (this.transcriptOnly) return false
       if (this.loading) return true
       if (this.hasSummaryContent) return false
       const status = this.meeting.status
       const ss = this.meeting.summaryStatus
-      if (ss === 'FAILED') return false
+      if (this.processingFailed || ss === 'FAILED') return false
       if (status && status !== 'COMPLETED') return true
       if (ss === 'GENERATING') return true
       return false
@@ -586,7 +603,7 @@ export default {
     transcriptLoading() {
       if (this.loading) return true
       if (this.transcriptList.length > 0) return false
-      return Boolean(this.meeting.status && this.meeting.status !== 'COMPLETED')
+      return !this.processingFailed && Boolean(this.meeting.status && this.meeting.status !== 'COMPLETED')
     },
     transcriptLoadingText() {
       if (this.loading) return '加载中...'
@@ -595,7 +612,7 @@ export default {
     // 问答 tab：会议转录完成前问答不可用，显示局部 loading
     qaTabLoading() {
       if (this.loading) return true
-      return Boolean(this.meeting.status && this.meeting.status !== 'COMPLETED')
+      return !this.processingFailed && Boolean(this.meeting.status && this.meeting.status !== 'COMPLETED')
     },
     // 参考实时会议：未命中预录声纹的发言人按出现顺序显示为 甲乙丙丁…
     speakerDisplayMap() {
@@ -699,6 +716,28 @@ export default {
       }
     },
 
+    async retryProcessing() {
+      if (this.retrying || !this.canRetryProcessing) return
+      this.retrying = true
+      try {
+        if (this.meeting.recognitionEngine === 'volcengine') {
+          const agreed = await confirmCloudRecognition(true)
+          if (!agreed) return
+        }
+        await startProcessing(this.meetingId)
+        await this.loadDetail()
+      } catch (e) {
+        this.errorMsg = e.message || '重试失败，请稍后再试'
+      } finally {
+        this.retrying = false
+      }
+    },
+
+    setProcessingFailure(status) {
+      this.statusText = ''
+      this.errorMsg = status.errorMessage || (status.status === 'UPLOADED' ? '录音已保存，尚未开始转写。' : '转写失败，请检查服务状态。')
+    },
+
     async loadDetail() {
       this.loading = true
       this.errorMsg = ''
@@ -708,6 +747,10 @@ export default {
           ...detail,
           audioUrl: resolveApiUrl(detail.audioUrl || ''),
         }
+        this.prevMeetingStatus = detail.status
+        this.prevSummaryStatus = detail.summaryStatus
+        if (this.transcriptOnly || this.processingFailed) this.activeTab = 'transcript'
+        if (this.processingFailed) this.setProcessingFailure(detail)
         this.transcriptList = detail.transcripts || []
         this.segments = detail.focusSegments || []
         const [allSummary, focusSummary] = await Promise.all([
@@ -803,6 +846,12 @@ export default {
             if (status.status) this.meeting.status = status.status
             if (status.summaryStatus) this.meeting.summaryStatus = status.summaryStatus
           }
+          if (this.processingFailed) {
+            this.setProcessingFailure(status)
+            this.prevMeetingStatus = status.status
+            this.prevSummaryStatus = status.summaryStatus
+            return
+          }
           if (status.summaryStatus === 'GENERATING') {
             this.statusText = 'AI 总结生成中...'
             this.errorMsg = ''
@@ -817,9 +866,9 @@ export default {
             this.prevMeetingStatus = status.status
             return
           }
-          this.statusText = ''
-          const summaryJustCompleted = this.prevSummaryStatus === 'GENERATING' && status.summaryStatus === 'COMPLETED'
-          const meetingJustCompleted = status.status === 'COMPLETED' && this.prevMeetingStatus === 'TRANSCRIBING'
+          this.statusText = status.status === 'QUEUED' ? '录音已保存，正在排队转写。' : ''
+          const summaryJustCompleted = this.prevSummaryStatus !== 'COMPLETED' && status.summaryStatus === 'COMPLETED'
+          const meetingJustCompleted = status.status === 'COMPLETED' && this.prevMeetingStatus !== 'COMPLETED'
           if (summaryJustCompleted || meetingJustCompleted) {
             await this.loadDetail()
           }
@@ -1152,6 +1201,17 @@ export default {
 </script>
 
 <style scoped>
+.processing-retry {
+  margin-top: 16rpx;
+  padding: 18rpx;
+  border-radius: 18rpx;
+  font-size: 28rpx;
+  line-height: 1.5;
+  background: #eaf1ff;
+  color: #0b50da;
+}
+.processing-retry::after { border: none; }
+
 .page-bg {
   height: 100vh;
   background: linear-gradient(135deg, #e8edff 0%, #dff1ff 50%, #e2faf2 100%);

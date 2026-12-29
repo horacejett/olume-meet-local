@@ -8,7 +8,7 @@ export type LiveDraftChunk = { text: string; startAt: number }
 
 export type TranscriptLike = { content?: string | null }
 
-const STRIP_PUNCT_OR_SPACE = /[\s\u3000,.!?;:，。！？；、：""''（）()【】《》…—\-]/
+const STRIP_PUNCT_OR_SPACE = /[\s\u3000,.!?;:，。！？；、：""''（）()【】《》…—-]/
 
 function isPunctOrSpace(ch: string): boolean {
   return STRIP_PUNCT_OR_SPACE.test(ch)

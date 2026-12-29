@@ -1,18 +1,4 @@
-"""模型服务控制器。
-
-2026-05-13 实时链路重构后，运行模式调整：
-
-- ``realtime``：仅依赖 FunASR（streaming + 说话人分离），不再依赖 Qwen3-ASR vLLM
-- ``offline``：依赖 FunASR + Qwen3-ASR vLLM (端口 8000，供 OFFLINE_ASR_USE_QWEN=1
-  的离线混合模式调用 /v1/audio/transcriptions) + transformers 总结服务
-- ``summary``：transformers 总结服务（端口 8001）独立进程
-
-Qwen3-ASR vLLM 在实时链路中已下线，但**离线混合模式仍依赖**该服务，
-所以本控制器保留 Qwen 状态追踪与端口探测；只是 ``_ensure_realtime`` 不再
-主动启动它。Qwen3-ASR vLLM 进程在 ``start.sh`` 启动模型阶段统一拉起。
-
-不主动关闭其它已运行模型（避免影响全模型常驻体验）。
-"""
+"""Manage local FunASR and Qwen3.5 summary workers. External Qwen ASR is probe-only."""
 from __future__ import annotations
 
 import atexit
@@ -28,8 +14,8 @@ logger = logging.getLogger(__name__)
 _SERVER_DIR = Path(__file__).resolve().parent.parent
 _LOG_DIR = _SERVER_DIR / "logs"
 _LOCK = threading.Lock()
-_FUNASR_PID: int | None = None
-_SUMMARY_PID: int | None = None
+_FUNASR_PROCESS: subprocess.Popen | None = None
+_SUMMARY_PROCESS: subprocess.Popen | None = None
 _CURRENT_MODE: str | None = None  # "realtime" | "offline" | "summary" | None
 
 
@@ -51,11 +37,6 @@ def _funasr_port() -> int:
     return int(os.getenv("FUNASR_PORT", "10095"))
 
 
-def _qwen_asr_port() -> int:
-    """Qwen3-ASR vLLM 端口（仅供离线混合模式探测，不在 _ensure_realtime 中启动）。"""
-    return int(os.getenv("QWEN_ASR_PORT", "8000"))
-
-
 def _port_in_use(port: int) -> bool:
     import socket
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -63,64 +44,27 @@ def _port_in_use(port: int) -> bool:
 
 
 def _qwen_api_ready() -> bool:
-    """Qwen3-ASR 基于 OpenAI API，使用 /v1/models 判断可用性。
+    from services.qwen_asr_config import ready
+    return ready()
 
-    仅供 ``get_status`` 反馈给前端"离线混合模式可用性"面板，
-    实时 ASR 链路不再依赖此探测。
-    """
+
+def _stop_child(process: subprocess.Popen | None) -> None:
+    """Only stop a live process we launched. A cached PID might have been reused."""
+    if process is None or process.poll() is not None:
+        return
     try:
-        import urllib.request
-        req = urllib.request.Request(f"http://127.0.0.1:{_qwen_asr_port()}/v1/models")
-        timeout = int(os.getenv("QWEN_ASR_HEALTH_TIMEOUT_SEC", "5"))
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status == 200
-    except Exception:
-        return False
-
-
-def _kill_by_pid(pid: int | None) -> bool:
-    if pid is None:
-        return False
-    try:
-        os.kill(pid, 9)
-        return True
-    except (ProcessLookupError, OSError):
+        process.terminate()
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+    except ProcessLookupError:
         pass
-    try:
-        out = subprocess.run(
-            ["kill", "-9", str(pid)],
-            capture_output=True,
-            timeout=5,
-        )
-        return out.returncode == 0
-    except Exception:
-        return False
-
-
-def _kill_by_port(port: int) -> bool:
-    """通过端口查找并终止进程（Linux）"""
-    try:
-        out = subprocess.run(
-            ["fuser", "-k", f"{port}/tcp"],
-            capture_output=True,
-            timeout=5,
-        )
-        return out.returncode == 0
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        try:
-            subprocess.run(
-                ["sh", "-c", f"lsof -ti :{port} 2>/dev/null | xargs -r kill -9"],
-                capture_output=True,
-                timeout=5,
-            )
-        except Exception:
-            pass
-        return False
 
 
 def _ensure_funasr_service_started(funasr_port: int) -> bool:
     """确保 FunASR 服务已启动并通过 /health。"""
-    global _FUNASR_PID
+    global _FUNASR_PROCESS
     if _port_in_use(funasr_port):
         return True
     py_bin = _SERVER_DIR / "venv" / "bin" / "python"
@@ -136,9 +80,11 @@ def _ensure_funasr_service_started(funasr_port: int) -> bool:
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
-        _FUNASR_PID = proc.pid
+        _FUNASR_PROCESS = proc
     wait_max = int(os.getenv("FUNASR_WARMUP_TIMEOUT_SEC", "300"))
     for _ in range(wait_max):
+        if proc.poll() is not None:
+            break
         time.sleep(1)
         try:
             import urllib.request
@@ -147,13 +93,13 @@ def _ensure_funasr_service_started(funasr_port: int) -> bool:
                 return True
         except Exception:
             pass
-    _kill_by_pid(_FUNASR_PID)
-    _FUNASR_PID = None
+    _stop_child(_FUNASR_PROCESS)
+    _FUNASR_PROCESS = None
     return False
 
 
 def _ensure_summary_service_started() -> bool:
-    global _SUMMARY_PID
+    global _SUMMARY_PROCESS
     if _port_in_use(_summary_port()):
         return True
     py_bin = _summary_server_python()
@@ -169,8 +115,10 @@ def _ensure_summary_service_started() -> bool:
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
-        _SUMMARY_PID = proc.pid
+        _SUMMARY_PROCESS = proc
     for _ in range(60):
+        if proc.poll() is not None:
+            break
         time.sleep(1)
         try:
             import urllib.request
@@ -179,14 +127,17 @@ def _ensure_summary_service_started() -> bool:
                 return True
         except Exception:
             pass
-    _kill_by_pid(_SUMMARY_PID)
-    _SUMMARY_PID = None
+    _stop_child(_SUMMARY_PROCESS)
+    _SUMMARY_PROCESS = None
     return False
 
 
 def _ensure_realtime() -> dict:
     """确保实时模式依赖可用：FunASR 单进程承载 streaming ASR + 说话人分离。"""
     global _CURRENT_MODE
+    from services.recognition import realtime_allowed
+    if not realtime_allowed():
+        return {"mode": "realtime", "status": "disabled", "error": "实时转写已停用"}
     with _LOCK:
         funasr_port = _funasr_port()
         if _CURRENT_MODE == "realtime" and _port_in_use(funasr_port):
@@ -200,48 +151,14 @@ def _ensure_realtime() -> dict:
 
 
 def _ensure_offline() -> dict:
-    """确保离线模式依赖可用：FunASR + transformers 总结服务。
-
-    若启用了 ``OFFLINE_ASR_USE_QWEN=1`` 离线混合模式，则还要求 Qwen3-ASR vLLM
-    在端口 8000 已就绪——本控制器**不主动启动** Qwen，由 start.sh 拉起；
-    这里仅在 Qwen 不就绪时记录 warn，让 ``funasr_server.py`` 的 ``_call_qwen_asr``
-    走异常分支自然回退。
-    """
+    """Warm up FunASR alone. Summary loads on demand after recognition."""
     global _CURRENT_MODE
     with _LOCK:
-        funasr_port = _funasr_port()
-        if _CURRENT_MODE == "offline" and _port_in_use(funasr_port) and _port_in_use(_summary_port()):
-            return {
-                "mode": "offline",
-                "status": "already_running",
-                "funasr": True,
-                "summary": True,
-                "qwen_asr": _qwen_api_ready(),
-            }
-
-        if not _ensure_funasr_service_started(funasr_port):
+        if not _ensure_funasr_service_started(_funasr_port()):
             return {"mode": "offline", "status": "error", "error": "FunASR 启动超时"}
-
-        if not _ensure_summary_service_started():
-            return {"mode": "offline", "status": "error", "error": "会议总结服务(Transformers) 启动超时"}
-
-        qwen_ok = _qwen_api_ready()
-        offline_use_qwen = (os.getenv("OFFLINE_ASR_USE_QWEN") or "").strip().lower() in {"1", "true", "yes", "on"}
-        if offline_use_qwen and not qwen_ok:
-            logger.warning(
-                "[ModelController] OFFLINE_ASR_USE_QWEN=1 但 Qwen3-ASR (端口 %d) 未就绪，"
-                "离线混合模式可能失败；start.sh 会拉起该进程，请检查 server/logs/qwen_asr.log",
-                _qwen_asr_port(),
-            )
-
         _CURRENT_MODE = "offline"
-        return {
-            "mode": "offline",
-            "status": "ok",
-            "funasr": True,
-            "summary": True,
-            "qwen_asr": qwen_ok,
-        }
+        return {"mode": "offline", "status": "ok", "funasr": True,
+                "summary": _port_in_use(_summary_port()), "qwen_asr": _qwen_api_ready()}
 
 
 def _gpu_free_mib() -> int | None:
@@ -266,158 +183,33 @@ def _gpu_free_mib() -> int | None:
         return None
 
 
-def _iter_qwen_vllm_pids() -> list[int]:
-    """找出 Qwen3-ASR / vLLM 相关 PID（含孤儿 EngineCore）。"""
-    pids: list[int] = []
-    seen: set[int] = set()
-
-    def _add(pid: int) -> None:
-        if pid > 1 and pid not in seen:
-            seen.add(pid)
-            pids.append(pid)
-
+def _summary_capacity() -> dict:
+    """Wait briefly before starting a local model, never terminate an external process."""
     try:
-        out = subprocess.run(
-            ["ps", "-eo", "pid=,cmd="],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        for line in (out.stdout or "").splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            parts = line.split(None, 1)
-            if len(parts) < 2:
-                continue
-            try:
-                pid = int(parts[0])
-            except ValueError:
-                continue
-            cmd = parts[1]
-            if "VLLM::EngineCore" in cmd:
-                _add(pid)
-                continue
-            low = cmd.lower()
-            if "vllm" in low and ("qwen" in low or "qwen3-asr" in low):
-                _add(pid)
-    except Exception as exc:
-        logger.warning("[ModelController] ps 扫描 vLLM 失败: %s", exc)
-
-    try:
-        out = subprocess.run(
-            [
-                "nvidia-smi",
-                "--query-compute-apps=pid,process_name",
-                "--format=csv,noheader,nounits",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        for line in (out.stdout or "").splitlines():
-            parts = [p.strip() for p in line.split(",")]
-            if len(parts) < 2:
-                continue
-            try:
-                pid = int(parts[0])
-            except ValueError:
-                continue
-            name = parts[1]
-            if "VLLM" in name or "vllm" in name.lower():
-                _add(pid)
-    except Exception as exc:
-        logger.warning("[ModelController] nvidia-smi 扫描 vLLM 失败: %s", exc)
-
-    return pids
-
-
-def _stop_qwen_asr_process() -> bool:
-    """停止 Qwen3-ASR vLLM（端口 QWEN_ASR_PORT）及其残留 EngineCore。
-
-    vLLM 常把 API server 与 ``VLLM::EngineCore`` 拆成父子进程；只按端口杀父进程
-    时，EngineCore 会成孤儿仍占 ~8GiB 显存（会议 328 OOM 现场）。
-    """
-    port = _qwen_asr_port()
-    had_port = _port_in_use(port)
-    logger.warning(
-        "[ModelController] 总结前释放显存：停止 Qwen3-ASR (port=%d had_listen=%s)",
-        port, had_port,
-    )
-    if had_port:
-        _kill_by_port(port)
-
-    killed_orphans = 0
-    for pid in _iter_qwen_vllm_pids():
-        if _kill_by_pid(pid):
-            killed_orphans += 1
-            logger.warning("[ModelController] 已杀残留 vLLM 进程 pid=%d", pid)
-        else:
-            logger.warning("[ModelController] 杀残留 vLLM 失败 pid=%d", pid)
-
-    for _ in range(30):
-        time.sleep(0.5)
-        if _port_in_use(port):
-            continue
-        if _iter_qwen_vllm_pids():
-            continue
-        break
-
+        minimum = int(os.getenv("SUMMARY_MIN_FREE_VRAM_MIB") or "2048")
+        wait = max(0, int(os.getenv("SUMMARY_VRAM_WAIT_SEC") or "30"))
+    except ValueError:
+        minimum, wait = 2048, 30
+    deadline = time.monotonic() + wait
     free = _gpu_free_mib()
-    stopped = (not _port_in_use(port)) and not _iter_qwen_vllm_pids()
-    logger.info(
-        "[ModelController] Qwen3-ASR 停止完成 stopped=%s orphans=%d free_vram=%sMiB",
-        stopped, killed_orphans, free,
-    )
-    return stopped
-
-
-def _maybe_free_vram_for_summary() -> dict:
-    """总结推理需要峰值显存；三模型常驻时易 OOM（会议 328）。
-
-    当空闲显存低于 ``SUMMARY_MIN_FREE_VRAM_MIB``（默认 2048）时，临时停掉
-    Qwen3-ASR。实时/离线 ASR 之后的总结阶段不依赖 Qwen；需要时可再由
-    start-models / 运维拉起。
-    """
-    try:
-        min_free = int(os.getenv("SUMMARY_MIN_FREE_VRAM_MIB") or "2048")
-    except (TypeError, ValueError):
-        min_free = 2048
-    free = _gpu_free_mib()
-    if free is None:
-        return {"action": "skip", "reason": "nvidia-smi_unavailable"}
-    if free >= min_free:
-        return {"action": "ok", "free_mib": free, "min_free_mib": min_free}
-    stopped = _stop_qwen_asr_process()
-    free_after = _gpu_free_mib()
-    return {
-        "action": "stopped_qwen",
-        "stopped": stopped,
-        "free_mib_before": free,
-        "free_mib_after": free_after,
-        "min_free_mib": min_free,
-    }
+    while free is not None and free < minimum:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return {"action": "insufficient", "free_mib": free, "min_free_mib": minimum}
+        time.sleep(min(remaining, 2))
+        free = _gpu_free_mib()
+    return {"action": "ok" if free is not None else "unknown", "free_mib": free}
 
 
 def _ensure_summary() -> dict:
-    """确保总结模式依赖可用：transformers + summary_server。
-
-    启动/复用前会按需释放 Qwen3-ASR 显存，避免与 FunASR + Summary 三进程常驻
-    挤爆 GPU（见会议 328 SUMMARY_FAILED / CUDA OOM）。
-    """
     global _CURRENT_MODE
     with _LOCK:
-        vram = _maybe_free_vram_for_summary()
-        if vram.get("action") == "stopped_qwen":
-            logger.warning("[ModelController] summary VRAM relief: %s", vram)
-
         if _port_in_use(_summary_port()):
-            return {
-                "mode": _CURRENT_MODE or "summary",
-                "status": "already_running",
-                "summary": True,
-                "vram": vram,
-            }
+            return {"mode": _CURRENT_MODE or "summary", "status": "already_running", "summary": True}
+        vram = _summary_capacity()
+        if vram["action"] == "insufficient":
+            return {"mode": "summary", "status": "error", "vram": vram,
+                    "error": "空闲显存不足，未启动总结模型。请释放显存后重试生成纪要。"}
 
         if not _ensure_summary_service_started():
             return {"mode": "summary", "status": "error", "error": "会议总结服务启动超时"}
@@ -460,13 +252,13 @@ def get_status() -> dict:
 def _cleanup():
     """进程退出时清理子进程。
 
-    Qwen3-ASR vLLM 由 start.sh 单独管理生命周期，本模块不持有其 PID。
+    Qwen3-ASR 服务由部署方独立管理，本模块不持有其 PID。
     """
     with _LOCK:
-        if _FUNASR_PID:
-            _kill_by_pid(_FUNASR_PID)
-        if _SUMMARY_PID:
-            _kill_by_pid(_SUMMARY_PID)
+        if _FUNASR_PROCESS:
+            _stop_child(_FUNASR_PROCESS)
+        if _SUMMARY_PROCESS:
+            _stop_child(_SUMMARY_PROCESS)
 
 
 atexit.register(_cleanup)

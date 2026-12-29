@@ -41,6 +41,21 @@ export function getMeetings(params) {
   return get('/api/meetings', params)
 }
 
+export function getRecognitionOptions() {
+  if (!isAuthenticated()) return rejectNeedAuth()
+  return get('/api/meetings/recognition-options')
+}
+
+export function startRecording(meetingId) {
+  if (shouldUseGuestMeetingApi(meetingId)) return rejectNeedAuth()
+  return post(`/api/meetings/${meetingId}/start-recording`, {})
+}
+
+export function recordingHeartbeat(meetingId) {
+  if (shouldUseGuestMeetingApi(meetingId)) return rejectNeedAuth()
+  return post(`/api/meetings/${meetingId}/recording-heartbeat`, {})
+}
+
 export function createMeeting(data) {
   if (!isAuthenticated()) return rejectNeedAuth('创建会议前请先完成手机号授权')
   return post('/api/meetings', data)

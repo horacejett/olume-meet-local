@@ -1,3 +1,5 @@
+import RecognitionSettings from '../components/RecognitionSettings'
+import { useRecognition } from '../hooks/useRecognition'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -46,6 +48,8 @@ export default function VoiceprintPage() {
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null)
   const [pendingRenameId, setPendingRenameId] = useState<number | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
+  const recognition = useRecognition('voiceprint')
+  const { payload, setConsent } = recognition
   const [name, setName] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState('')
@@ -119,6 +123,8 @@ export default function VoiceprintPage() {
 
   const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setError('')
+    setConsent(false)
+    setFile(null)
     const picked = e.target.files?.[0] || null
     if (!picked) {
       setFile(null)
@@ -130,7 +136,7 @@ export default function VoiceprintPage() {
       return
     }
     setFile(picked)
-  }, [])
+  }, [setConsent])
 
   const handleSubmit = useCallback(async () => {
     setError('')
@@ -143,16 +149,20 @@ export default function VoiceprintPage() {
       setError('请先选择音频样本')
       return
     }
+    if (!payload) return
     setUploading(true)
     try {
       const { data, format } = await fileToBase64(file)
       const created = await settingsApi.registerSpeaker({
         name: trimmed,
+        recognitionEngine: payload.recognitionEngine,
+        cloudConsent: payload.cloudConsent,
         audio_base64: data,
         format: format || undefined,
       })
       setSpeakers((old) => [created, ...old.filter((item) => item.id !== created.id)])
-      showToast(`声纹已注册：下次会议中将自动标注「${created.name}」的发言`)
+      showToast(`已为「${created.name}」注册${payload.cloudConsent ? '火山引擎' : '本地'}声纹`)
+      setConsent(false)
       setName('')
       setFile(null)
       if (fileInputRef.current) fileInputRef.current.value = ''
@@ -167,10 +177,10 @@ export default function VoiceprintPage() {
     } finally {
       setUploading(false)
     }
-  }, [name, file, showToast])
+  }, [name, file, showToast, payload, setConsent])
 
   const handleDelete = useCallback(async (speaker: SpeakerProfileItem) => {
-    if (!window.confirm(`确认删除声纹「${speaker.name}」？删除后下一场会议将不再自动标注。`)) {
+    if (!window.confirm(`确认删除${speaker.recognitionEngine === 'volcengine' ? '火山引擎' : '本地'}声纹「${speaker.name}」？删除后下一场会议将不再自动标注。`)) {
       return
     }
     setPendingDeleteId(speaker.id)
@@ -221,7 +231,7 @@ export default function VoiceprintPage() {
       <div className="bg-orb w-[480px] h-[480px] bg-violet-300 top-[-120px] right-[-120px]" style={{ opacity: 0.55 }} />
       <div className="bg-orb w-[560px] h-[560px] bg-cyan-200 bottom-[-150px] left-[-150px]" style={{ opacity: 0.5 }} />
 
-      <header className="flex items-center justify-between px-8 h-16 glass-panel sticky top-0 z-50 border-b-0 relative">
+      <header className="flex items-center justify-between px-4 sm:px-8 h-16 glass-panel sticky top-0 z-50 border-b-0 relative">
         <div className="flex items-center gap-3">
           <div className="size-8 bg-primary rounded-lg flex items-center justify-center shadow-lg shadow-primary/20">
             <span className="material-symbols-outlined text-white text-xl">blur_on</span>
@@ -248,8 +258,8 @@ export default function VoiceprintPage() {
         </Link>
       </header>
 
-      <main className="max-w-6xl mx-auto px-6 py-6">
-        <div className="glass-panel rounded-2xl p-6 md:p-7 mb-6">
+      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-6">
+        <div className="glass-panel rounded-2xl p-3 sm:p-6 md:p-7 mb-6">
           <div className="flex items-start justify-between gap-4 mb-4">
             <div>
               <div className="flex items-center gap-2 mb-2">
@@ -257,7 +267,7 @@ export default function VoiceprintPage() {
                 <h3 className="text-slate-800 text-xl font-bold">声纹管理</h3>
               </div>
               <p className="text-[12px] leading-relaxed text-slate-500 max-w-2xl">
-                提前录入说话人声纹，下次会议自动把发言人标签替换成真实姓名。声音样本仅用于自动标注，不用于内建社交关系或额外的人员管理模块。
+                本地和火山引擎的声纹分别注册、独立使用。无法匹配时保留匿名说话人标签。
               </p>
             </div>
             {loading && <span className="text-[12px] text-slate-400">加载中…</span>}
@@ -280,6 +290,9 @@ export default function VoiceprintPage() {
                   </div>
                   <button
                     type="button"
+                    role="switch"
+                    aria-label="自动标注说话人"
+                    aria-checked={Boolean(voiceprint?.autoLabelEnabled)}
                     disabled={savingSettings || !voiceprint}
                     className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors disabled:opacity-60 ${
                       voiceprint?.autoLabelEnabled ? 'bg-primary shadow-inner shadow-primary/20' : 'bg-slate-300/70'
@@ -348,7 +361,7 @@ export default function VoiceprintPage() {
                 <div>
                   <span className="text-slate-800 text-base font-bold block mb-1">上传声纹样本</span>
                   <p className="text-[12px] text-slate-500 leading-relaxed">
-                    选择一段 ≥ 3 秒的清晰人声音频文件（支持 mp3/wav/m4a/webm/ogg，单个不超过 {MAX_FILE_SIZE_MB} MB）。
+                    选择一段 {recognition.engine === 'volcengine' ? '5–30 秒' : '至少 3 秒'}的清晰人声音频文件（支持 mp3/wav/m4a/webm/ogg，单个不超过 {MAX_FILE_SIZE_MB} MB）。
                   </p>
                 </div>
 
@@ -358,7 +371,8 @@ export default function VoiceprintPage() {
                     type="text"
                     value={name}
                     maxLength={64}
-                    onChange={(e) => setName(e.target.value)}
+                    disabled={uploading}
+                    onChange={(e) => { setName(e.target.value); setConsent(false) }}
                     placeholder="例如：张三"
                     className="glass-input w-full px-3 py-2.5 rounded-lg text-sm placeholder:text-slate-400"
                   />
@@ -395,16 +409,17 @@ export default function VoiceprintPage() {
                         </div>
                         <div>
                           <div className="text-sm font-bold text-slate-800">点击选择音频文件</div>
-                          <div className="text-[12px] text-slate-500">建议 3–30 秒，单人持续说话效果更好</div>
+                          <div className="text-[12px] text-slate-500">单人持续说话效果更好</div>
                         </div>
                       </div>
                     )}
                   </button>
                 </div>
 
+                <RecognitionSettings settings={recognition} disabled={uploading} />
                 <button
                   type="button"
-                  disabled={uploading || !name.trim() || !file}
+                  disabled={uploading || !name.trim() || !file || !payload}
                   onClick={() => void handleSubmit()}
                   className="h-10 w-full rounded-lg bg-primary text-white text-sm font-bold hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
@@ -419,7 +434,7 @@ export default function VoiceprintPage() {
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="text-slate-800 text-lg font-bold">我的声音库</h3>
-              <p className="text-[12px] text-slate-500 mt-0.5">已注册的声纹会在实时与离线会议中参与自动标注。</p>
+              <p className="text-[12px] text-slate-500 mt-0.5">开启自动标注后，会议仅匹配同一引擎的声纹。</p>
             </div>
             <span className="text-[12px] text-slate-500">共 {speakers.length} 个</span>
           </div>
@@ -451,6 +466,7 @@ export default function VoiceprintPage() {
                       {isRenaming ? (
                         <div className="space-y-2">
                           <input
+                            aria-label="修改说话人姓名"
                             value={renameDraft}
                             onChange={(e) => setRenameDraft(e.target.value)}
                             maxLength={64}
@@ -478,6 +494,7 @@ export default function VoiceprintPage() {
                         <>
                           <div className="flex items-center gap-2 mb-0.5">
                             <span className="text-sm font-bold text-slate-800 truncate">{speaker.name}</span>
+                            <span className="shrink-0 text-xs text-slate-600">{speaker.recognitionEngine === 'volcengine' ? '火山引擎' : '本地'}</span>
                             {speaker.hasEmbedding ? (
                               <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 bg-emerald-500/10 px-1.5 py-0.5 rounded">
                                 已就绪

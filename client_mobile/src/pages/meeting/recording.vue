@@ -17,7 +17,7 @@
         </view>
       </view>
       <view class="nav-right" :style="navRightStyle">
-        <view v-if="sessionClockStarted && !meetingEnded" class="rec-status glass-card">
+        <view v-if="isRecording && !meetingEnded" class="rec-status glass-card">
           <view class="rec-ping-wrap">
             <view class="rec-ping"></view>
             <view class="rec-dot-emerald"></view>
@@ -37,11 +37,11 @@
           <text class="meeting-title">{{ meetingTitle }}</text>
           <text class="secondary-text">{{ engineStatusText }}</text>
         </view>
-        <view v-if="!meetingEnded" class="control-bar-actions">
+        <view v-if="sessionReady && !meetingEnded && !savePending" class="control-bar-actions">
           <button
             class="ctrl-btn"
             :class="focusActive ? 'btn-danger' : 'btn-primary'"
-            :disabled="!meetingControlsEnabled || isLeaving"
+            :disabled="!meetingControlsEnabled || isLeaving || focusPending"
             @tap="toggleFocus"
           >
             <view class="svg-icon ctrl-btn-svg" :class="focusActive ? 'icon-radio' : 'icon-flag'"></view>
@@ -49,7 +49,7 @@
           </button>
           <button
             class="ctrl-btn btn-authority"
-            :disabled="!meetingControlsEnabled || isLeaving"
+            :disabled="!sessionClockStarted || isLeaving || startRecordingPending"
             @tap="handleEndMeeting"
           >
             <view class="svg-icon ctrl-btn-svg icon-stop"></view>
@@ -62,12 +62,24 @@
         <text class="error-text">{{ errorMsg }}</text>
       </view>
 
-      <view v-if="!bleState.connected && !meetingEnded" class="quick-action">
+      <view v-if="!sessionReady" class="quick-action">
+        <button v-if="errorMsg" class="quick-btn quick-btn-connect" @tap="initSession">
+          <text class="quick-btn-text-primary">重新加载会议</text>
+        </button>
+        <text v-else class="quick-tip">正在读取会议设置…</text>
+      </view>
+      <view v-else-if="savePending" class="quick-action">
+        <button class="quick-btn quick-btn-connect" :disabled="isLeaving" @tap="retrySave">
+          <text class="quick-btn-text-primary">{{ isLeaving ? '正在保存…' : (audioUploaded ? '重试结束会议' : '重试保存录音') }}</text>
+        </button>
+        <text v-if="!isLeaving" class="quick-tip">{{ audioUploaded ? '录音已上传，重试不会重复上传。' : '请保留本机数据，保存成功前会议不会自动结束。' }}</text>
+      </view>
+      <view v-else-if="!bleState.connected && !meetingEnded" class="quick-action">
         <button class="quick-btn quick-btn-connect" @tap="goConnectBluetooth">
-          <text class="quick-btn-text-primary">去连接蓝牙录音卡</text>
+          <text class="quick-btn-text-primary">{{ sessionClockStarted ? '重新连接录音卡' : '去连接蓝牙录音卡' }}</text>
         </button>
       </view>
-      <view v-else-if="bleState.connected && !isRecording && !meetingEnded" class="quick-action">
+      <view v-else-if="bleState.connected && !isRecording && !meetingEnded && !incompleteAudio" class="quick-action">
         <button
           class="quick-btn quick-btn-start"
           :disabled="startRecordingPending || !folioReady"
@@ -82,7 +94,15 @@
       </view>
 
       <!-- 转录工作区：flex 双栏（1.55 / 0.45） -->
-      <view class="workspace">
+      <view v-if="sessionReady && recordOnly" class="record-only-panel">
+        <text class="record-only-title">{{ downgraded ? '实时通道中断，已切换到仅录音' : '实时转写已关闭' }}</text>
+        <text>{{ cloudRecognition ? '录音保存后，音频经临时中转发送至火山引擎转写并区分说话人。' : '录音保存后，由本地引擎转写并识别说话人。' }}</text>
+        <view v-for="(segment, i) in focusSegments" :key="segment.id || i" class="record-focus">
+          <text>重点 {{ i + 1 }}</text>
+          <text>{{ formatHms(segment.startOffsetMs) }} – {{ segment.endOffsetMs == null ? '标记中' : formatHms(segment.endOffsetMs) }}</text>
+        </view>
+      </view>
+      <view v-else-if="sessionReady && !savePending" class="workspace">
         <view class="glass-panel offline-panel">
           <view class="stream-wrap offline-stream-wrap">
             <scroll-view
@@ -187,7 +207,9 @@
       <!-- 会议信息（屏幕底部：紧凑两列，可内部下滑，时钟常显） -->
       <scroll-view
         scroll-y
+        v-if="sessionReady"
         class="meeting-info-panel glass-panel"
+        :class="{ 'recording-info': recordOnly }"
         :show-scrollbar="false"
       >
         <view class="meeting-info-head">
@@ -195,7 +217,7 @@
           <text class="meeting-info-label">会议信息</text>
         </view>
         <text class="session-duration">{{ sessionText }}</text>
-        <view class="wave-container" :class="{ 'wave-active': isRecording || sessionClockStarted }">
+        <view class="wave-container" :class="{ 'wave-active': isRecording }">
           <view
             v-for="(delay, idx) in waveDelays"
             :key="'wave-' + idx"
@@ -218,7 +240,7 @@
                 <text class="participant-name">{{ sp.displayName }}</text>
               </view>
             </view>
-            <text v-else class="info-card-value info-card-muted">识别中...</text>
+            <text v-else class="info-card-value info-card-muted">{{ recordOnly ? '会后识别' : '识别中…' }}</text>
           </view>
           <view class="glass-card info-card">
             <text class="info-card-label">文件信息</text>
@@ -228,10 +250,10 @@
             </view>
           </view>
           <view class="glass-card info-card">
-            <text class="info-card-label">安全状态</text>
+            <text class="info-card-label">会后转写</text>
             <view class="security-row">
               <view class="security-dot"></view>
-              <text class="info-card-value">端到端加密</text>
+              <text class="info-card-value">{{ engineLabel }}</text>
             </view>
           </view>
         </view>
@@ -257,6 +279,8 @@
 <script>
 import {
   getMeetingDetail,
+  startRecording,
+  recordingHeartbeat,
   getTranscripts,
   getFocusSegments,
   getKeywords,
@@ -269,6 +293,8 @@ import {
   getProcessingStatus,
 } from '@/api/meeting'
 import { buildRealtimeWsUrl } from '@/utils/request'
+import { confirmCloudRecognition, recordsWithoutStreaming } from '@/utils/recognition'
+import { readRecording, recordingKey } from '@/utils/recordingRecovery'
 import folioBleManager from '@/utils/folioBleManager'
 import backgroundKeepAlive from '@/utils/backgroundKeepAlive'
 import {
@@ -382,10 +408,27 @@ export default {
       meetingStatus: 'TRANSCRIBING',
       sessionText: '00:00:00',
       focusActive: false,
+      focusPending: false,
       focusSegmentId: '',
       activeFocusStartMs: 0,
       focusSegments: [],
       meetingEnded: false,
+      sessionReady: false,
+      recordOnly: false,
+      downgraded: false,
+      cloudRecognition: false,
+      capturedMs: 0,
+      heartbeatTimer: null,
+      recordingRegistered: false,
+      registrationTask: null,
+      savePending: false,
+      audioUploaded: false,
+      recordingStorageKey: '',
+      recoverySaved: false,
+      checkpointAt: 0,
+      pendingDurationSec: 0,
+      incompleteAudio: false,
+      restoreFile: false,
       scrollToId: '',
       offlineScrollToId: '',
       realtimeScrollTop: 0,
@@ -409,7 +452,7 @@ export default {
       sessionTimer: null,
       statusTimer: null,
       pingTimer: null,
-      wsReconnectTimer: null,
+      wsOpenTimer: null,
       bleReconnecting: false,
       recordedFilePath: '',
       audioConfig: null,
@@ -463,8 +506,14 @@ export default {
       // 最多显示 40 字；每 2 秒从头部删 5 字，落卡时只剥重叠不整段清空。
       return this.liveDraftDisplay
     },
+    engineLabel() {
+      return this.cloudRecognition ? '火山引擎' : '本地引擎'
+    },
     engineStatusText() {
-      if (this.sessionClockStarted || this.isRecording) return '本地化离线转写引擎已就绪'
+      if (!this.sessionReady) return '正在确认录音设置'
+      if (this.savePending) return this.audioUploaded ? '录音已上传' : (this.isLeaving ? '正在保存录音' : '录音待保存')
+      if (this.recordOnly) return this.isRecording ? '仅录音 · 可标记重点' : this.audioStatusText
+      if (this.isRecording) return '正在录音并实时转写'
       return this.audioStatusText
     },
     meetingStartedAtText() {
@@ -472,6 +521,7 @@ export default {
     },
     audioFileName() {
       if (!this.meetingId) return '-'
+      if (this.audioFilePath) return this.audioFilePath.split('/').pop()
       const id = String(this.meetingId).replace(/^m_/, '')
       return `live_${id}.wav`
     },
@@ -536,6 +586,7 @@ export default {
         if (this.bleState.scanning) return '本地调试模式 · 正在扫描蓝牙录音卡...'
         return '本地调试模式 · 等待连接蓝牙录音卡...'
       }
+      if (this.recordOnly && this.bleState.connected && this.folioReady) return '蓝牙录音卡已连接 · 仅录音'
       if (this.bleState.connected && this.wsConnected && this.folioReady && this.isRecording) {
         const dbg = this.audioDebug || {}
         if (dbg.chunkCount > 0) {
@@ -551,10 +602,10 @@ export default {
       return '等待连接蓝牙录音卡...'
     },
     transportReady() {
-      return this.wsConnected && this.bleState.connected && this.folioReady
+      return (this.recordOnly || this.wsConnected) && this.bleState.connected && this.folioReady
     },
     meetingControlsEnabled() {
-      return this.sessionClockStarted && this.bleState.connected && this.folioReady && !this.meetingEnded
+      return this.isRecording && !this.savePending && this.bleState.connected && this.folioReady && !this.meetingEnded
     },
     transportStatusText() {
       if (this.debugMockMode) {
@@ -590,6 +641,10 @@ export default {
     this.refreshBleState()
     this.consumeInterruptAction()
     this.resyncConnectionsOnShow()
+  },
+  onBackPress() {
+    this.handleBack()
+    return true
   },
   onUnload() {
     this.cleanup()
@@ -650,33 +705,109 @@ export default {
         uni.navigateBack()
         return
       }
-      this.sessionText = '00:00:00'
-      this.startSessionTimer()
-      this.startLiveDraftTrimTimer()
+      this.errorMsg = ''
+      if (!this.debugMockMode) {
+        try {
+          this.recordingStorageKey = recordingKey(this.meetingId)
+          this.assertRecordingAccount()
+          const detail = await getMeetingDetail(this.meetingId)
+          if (this.isLeaving) return
+          this.meetingTitle = detail.title || this.meetingTitle
+          this.meetingStatus = detail.status
+          this.meetingStartedAt = detail.startedAt || detail.createdAt || null
+          this.recordOnly = recordsWithoutStreaming(detail)
+          this.cloudRecognition = detail.recognitionEngine === 'volcengine'
+          const pending = readRecording(this.recordingStorageKey)
+          if (pending) {
+            this.loadPendingRecording(pending)
+            this.sessionReady = true
+            return
+          }
+          if (detail.endedAt || detail.audioUrl || detail.audioFiles?.length || ['COMPLETED', 'QUEUED', 'UPLOADED', 'PROCESSING'].includes(detail.status)) {
+            uni.redirectTo({ url: `/pages/meeting/detail?id=${encodeURIComponent(this.meetingId)}` })
+            return
+          }
+          if (this.recordOnly) {
+            this.focusSegments = detail.focusSegments || []
+            const active = this.focusSegments.find((segment) => segment.endOffsetMs == null)
+            if (active) {
+              this.focusActive = true
+              this.focusSegmentId = active.segmentId || active.id
+              this.activeFocusStartMs = active.startOffsetMs || 0
+            }
+          } else {
+            await this.refreshRealtimeData()
+          }
+        } catch (e) {
+          this.errorMsg = e.message || '加载会议失败'
+          return
+        }
+      }
+      if (this.isLeaving) return
       this.bindFolioEvents()
       await this.prepareFolioAdapter()
-
+      if (this.isLeaving) return
+      this.sessionReady = true
+      this.startSessionTimer()
       if (this.debugMockMode) {
         this.enterDebugSession()
         return
       }
-
-      try {
-        const detail = await getMeetingDetail(this.meetingId)
-        this.meetingTitle = detail.title || '实时会议'
-        this.meetingStatus = detail.status || 'TRANSCRIBING'
-        this.meetingStartedAt = detail.createdAt || detail.startedAt || detail.startTime || null
-        await this.refreshRealtimeData()
-      } catch (e) {
-        this.errorMsg = e.message || '加载数据失败'
-      }
-
-      this.connectWebSocket()
+      if (this.recordOnly) return
+      this.startLiveDraftTrimTimer()
       this.startStatusPolling()
+      this.connectWebSocket()
+      if (!this.recordOnly) ensureRealtime().catch(() => this.fallbackToRecording())
+    },
 
-      ensureRealtime().catch(() => {
-        this.errorMsg = '实时模型切换失败，转录可能受影响'
-      })
+    assertRecordingAccount() {
+      if (!this.recordingStorageKey || recordingKey(this.meetingId) !== this.recordingStorageKey) {
+        throw new Error('请使用创建会议的账号和设备重新登录后重试')
+      }
+    },
+
+    async registerRecording() {
+      this.assertRecordingAccount()
+      if (this.registrationTask) return this.registrationTask
+      this.registrationTask = startRecording(this.meetingId).then(() => {
+        this.recordingRegistered = true
+        this.meetingStatus = 'RECORDING'
+      }).finally(() => { this.registrationTask = null })
+      return this.registrationTask
+    },
+
+    startHeartbeat() {
+      if (!this.recordOnly || this.heartbeatTimer || this.savePending || this.isLeaving) return
+      const renew = async () => {
+        if (!this.recordOnly || this.isLeaving || this.savePending) return
+        try {
+          this.assertRecordingAccount()
+          if (this.recordingRegistered) await recordingHeartbeat(this.meetingId)
+          else await this.registerRecording()
+        } catch {
+          // 网络异常不停止蓝牙采集，下一次心跳补登记。
+          this.recordingRegistered = false
+        }
+      }
+      if (!this.recordingRegistered) renew()
+      this.heartbeatTimer = setInterval(renew, 45000)
+    },
+
+    stopHeartbeat() {
+      if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
+      this.heartbeatTimer = null
+    },
+
+    fallbackToRecording() {
+      if (this.recordOnly || this.debugMockMode || this.isLeaving || this.savePending || this.meetingEnded) return
+      this.recordOnly = true
+      this.downgraded = true
+      this.errorMsg = ''
+      this.closeSocket()
+      this.stopLiveDraftTrimTimer()
+      this.clearPendingPartial()
+      if (this.statusTimer) clearInterval(this.statusTimer)
+      if (this.sessionClockStarted) this.startHeartbeat()
     },
 
     enterDebugSession() {
@@ -809,18 +940,22 @@ export default {
      * 回到前台后主动触发蓝牙重连与实时通道重连，尽快恢复采集与转写。
      */
     resyncConnectionsOnShow() {
-      if (this.isLeaving || this.meetingEnded || this.debugMockMode || !this.meetingId) return
+      if (!this.sessionReady || this.isLeaving || this.savePending || this.meetingEnded || this.debugMockMode || !this.meetingId) return
       if (!this.sessionClockStarted) return
       const state = folioBleManager.getState()
       if (!state.connected) {
         folioBleManager.reconnect()
       }
-      if (!this.socketTask && !this.wsConnected) {
+      if (!this.recordOnly && !this.socketTask && !this.wsConnected) {
         this.connectWebSocket()
       }
     },
 
     goConnectBluetooth() {
+      if (this.sessionClockStarted) {
+        folioBleManager.reconnect()
+        return
+      }
       uni.switchTab({
         url: '/pages/mine/index',
         fail: () => {
@@ -830,16 +965,27 @@ export default {
     },
 
     connectWebSocket() {
+      if (!this.sessionReady || this.recordOnly || this.isLeaving || this.savePending || this.meetingEnded) return
       if (this.debugMockMode) {
         this.wsConnected = true
         return
       }
       if (this.socketTask) return
       const url = buildRealtimeWsUrl(this.meetingId)
-      const socketTask = uni.connectSocket({ url, success() {} })
+      let socketTask
+      try {
+        socketTask = uni.connectSocket({ url, success() {} })
+      } catch {
+        this.fallbackToRecording()
+        return
+      }
+      this.wsOpenTimer = setTimeout(() => this.fallbackToRecording(), 12000)
       this.socketTask = socketTask
 
       socketTask.onOpen(() => {
+        if (this.recordOnly || this.isLeaving || this.meetingEnded || this.savePending) return
+        clearTimeout(this.wsOpenTimer)
+        this.wsOpenTimer = null
         this.wsConnected = true
         this.errorMsg = ''
         socketTask.send({
@@ -861,42 +1007,12 @@ export default {
         } catch (e) { /* ignore parse error */ }
       })
 
-      socketTask.onError(() => {
-        this.wsConnected = false
-        this.socketTask = null
-        this.audioConfigSent = false
-        if (this.isLeaving || this.meetingEnded) return
-        // 仅实时通道异常：本地录音持续写入，不掐断蓝牙采集、不跳中断页，静默重连
-        this.scheduleWsReconnect('实时通道异常，正在自动重连…')
-      })
-
-      socketTask.onClose(() => {
-        this.wsConnected = false
-        this.socketTask = null
-        this.audioConfigSent = false
-        if (this.isLeaving || this.meetingEnded) return
-        this.scheduleWsReconnect('实时通道已断开，正在自动重连…')
-      })
-    },
-
-    /**
-     * 实时通道静默重连。
-     *
-     * WebSocket 断开不再视为会议中断：本地录音文件仍在持续写入（数据不丢），
-     * 这里仅做退避重连以尽快恢复实时转写，不停止蓝牙采集、不跳转中断页。
-     */
-    scheduleWsReconnect(message) {
-      if (this.isLeaving || this.meetingEnded || this.debugMockMode) return
-      if (message) this.errorMsg = message
-      if (this.wsReconnectTimer) return
-      this.wsReconnectTimer = setTimeout(() => {
-        this.wsReconnectTimer = null
-        if (this.isLeaving || this.meetingEnded) return
-        if (!this.socketTask) this.connectWebSocket()
-      }, 2000)
+      socketTask.onError(() => this.fallbackToRecording())
+      socketTask.onClose(() => this.fallbackToRecording())
     },
 
     handleWsMessage(payload) {
+      if (this.recordOnly || this.savePending || this.meetingEnded) return
       if (payload.type === 'ready') {
         this.meetingStatus = payload.status || 'TRANSCRIBING'
         if (typeof payload.sessionBaseOffsetMs === 'number') {
@@ -905,7 +1021,6 @@ export default {
         if (Array.isArray(payload.registeredSpeakers)) {
           this.registeredSpeakers = payload.registeredSpeakers
         }
-        this.sessionStartTime = Date.now()
         return
       }
       if (payload.type === 'speaker_pending') {
@@ -1026,7 +1141,12 @@ export default {
         return
       }
       if (payload.type === 'error') {
-        this.errorMsg = payload.message || '实时通道异常'
+        if (payload.code === 'MEETING_IN_PROGRESS' || /未授权|会议不存在|ID非法/.test(payload.message || '')) {
+          this.fallbackToRecording()
+          this.errorMsg = payload.message || '会议暂时不可用'
+          return
+        }
+        this.fallbackToRecording()
       }
     },
 
@@ -1056,7 +1176,8 @@ export default {
 
     async maybeStartFolioRecording() {
       if (
-        !this.wsConnected ||
+        !this.sessionReady || this.isLeaving || this.savePending ||
+        (!this.recordOnly && !this.wsConnected) ||
         !this.bleState.connected ||
         !this.folioReady ||
         this.isRecording ||
@@ -1067,6 +1188,9 @@ export default {
       }
       this.startRecordingPending = true
       try {
+        this.assertRecordingAccount()
+        if (this.recordOnly && !this.sessionClockStarted) await this.registerRecording()
+        if (this.isLeaving || !this.bleState.connected || this.savePending) return false
         const frame = await folioBleManager.startRealtimeRecording()
         const isDirectAck = frame && frame.command === '0106'
         const ack = isDirectAck ? parseStartRecordingAck(frame && frame.dataHex) : { success: true }
@@ -1086,7 +1210,8 @@ export default {
     },
 
     async handleStartRecording() {
-      if (this.startRecordingPending || this.isRecording || this.meetingEnded) return
+      if (!this.sessionReady || this.startRecordingPending || this.isRecording || this.meetingEnded || this.savePending || this.isLeaving) return
+      if (this.incompleteAudio) return
       if (!this.bleState.connected) {
         this.goConnectBluetooth()
         return
@@ -1101,7 +1226,7 @@ export default {
         this.markSessionStarted()
         return
       }
-      if (!this.wsConnected) {
+      if (!this.recordOnly && !this.wsConnected) {
         uni.showToast({ title: '正在等待实时通道就绪，请稍候', icon: 'none' })
         if (!this.socketTask) {
           this.connectWebSocket()
@@ -1112,7 +1237,17 @@ export default {
     },
 
     handleBack() {
-      if (this.isLeaving) return
+      if (this.isLeaving || this.startRecordingPending) return
+      if (this.savePending) {
+        uni.showModal({
+          title: '录音尚未保存完成',
+          content: this.recoverySaved ? '本机已保留录音，可在会议列表重新打开并继续保存。' : '本机无法记录恢复进度，离开后可能无法找回录音。',
+          confirmText: '仍要离开',
+          cancelText: '继续保存',
+          success: (res) => { if (res.confirm && !this.isLeaving) this.navigateHome() },
+        })
+        return
+      }
       if (this.meetingEnded) {
         this.navigateHome()
         return
@@ -1120,12 +1255,11 @@ export default {
       if (this.sessionClockStarted) {
         uni.showModal({
           title: '确认结束会议',
-          content: '返回将结束当前会议并生成纪要，确定继续吗？',
+          content: '返回将停止录音并保存会议，确定继续吗？',
           confirmText: '结束会议',
           cancelText: '再想想',
           success: async (res) => {
             if (!res.confirm) return
-            this.isLeaving = true
             await this.finalizeMeetingAndLeave()
           },
         })
@@ -1153,7 +1287,8 @@ export default {
     },
 
     handleFolioAudioChunk(buffer) {
-      if (!buffer || !buffer.byteLength || this.audioFileFinalized || this.meetingEnded) return
+      if (!this.isRecording && !this.startRecordingPending) return
+      if (!buffer || !buffer.byteLength || this.incompleteAudio || this.audioFileFinalized || this.meetingEnded) return
       if (!this.audioConfig) {
         this.audioConfig = detectAudioConfigFromChunk(buffer)
       }
@@ -1165,7 +1300,7 @@ export default {
       this.sendAudioConfig()
       // 每个 BLE 包即时转发（Folio 实时音频是 Ogg 流式容器，必须保持字节连续，
       // 不能在前端聚合/缓冲，否则会在 ogg 流中制造 gap 导致后端解码重复/丢段/说话人错乱）。
-      if (this.socketTask && this.wsConnected) {
+      if (!this.recordOnly && this.socketTask && this.wsConnected) {
         try {
           this.socketTask.send({ data: buffer })
         } catch (e) {
@@ -1175,14 +1310,19 @@ export default {
       this.enqueueAudioWrite(async () => {
         const audioConfig = this.audioConfig || FOLIO_DEFAULT_AUDIO_CONFIG
         await this.ensureAudioFile(audioConfig)
+        if (this.incompleteAudio) return
         await this.writeAudioChunk(persistedBuffer)
+        if (!this.checkpointAt || Date.now() - this.checkpointAt >= 30000) this.saveCheckpoint()
       }).catch((error) => {
-        this.errorMsg = error.message || '录音文件写入失败'
+        this.incompleteAudio = true
+        this.errorMsg = '录音写入中断，请检查可用空间。' + (error.message || '')
+        this.saveCheckpoint()
+        this.pauseCaptureForInterrupt()
       })
     },
 
     sendAudioConfig() {
-      if (!this.socketTask || !this.wsConnected || !this.audioConfig || this.audioConfigSent) return
+      if (this.recordOnly || !this.socketTask || !this.wsConnected || !this.audioConfig || this.audioConfigSent) return
       const payload = {
         type: 'audio_config',
         format: this.audioConfig.format,
@@ -1256,6 +1396,7 @@ export default {
         return
       }
       this.stopRecordingPending = true
+      this.pauseSessionClock()
       try {
         if (this.bleState.connected) {
           await folioBleManager.stopRealtimeRecording().catch(() => null)
@@ -1273,24 +1414,11 @@ export default {
      * 同一个本地文件句柄（写入位置已保留），仅丢失掉线窗口内的极少数据。
      */
     async resumeFolioRecordingAfterReconnect() {
-      if (this.isLeaving || this.meetingEnded || this.debugMockMode) return
+      if (this.isLeaving || this.savePending || this.meetingEnded || this.debugMockMode) return
       // 会议尚未真正开始录音则无需恢复
-      if (!this.sessionClockStarted) return
-      // 实时通道若一并断开，确保拉起，否则本地有录音但无实时转写
-      if (!this.socketTask && !this.wsConnected) {
-        this.connectWebSocket()
-      }
-      if (this.isRecording || this.startRecordingPending) return
-      this.startRecordingPending = true
-      try {
-        await folioBleManager.startRealtimeRecording()
-        this.isRecording = true
-        this.errorMsg = ''
-      } catch (e) {
-        this.errorMsg = e.message || '重连后恢复录音失败，请检查设备'
-      } finally {
-        this.startRecordingPending = false
-      }
+      if (!this.sessionClockStarted || this.incompleteAudio) return
+      if (!this.recordOnly && !this.wsConnected) this.fallbackToRecording()
+      await this.maybeStartFolioRecording()
     },
 
     enqueueAudioWrite(task) {
@@ -1372,7 +1500,8 @@ export default {
         length: size,
         position: this.audioWritePosition,
       })
-      const bytesWritten = Number((res && res.bytesWritten) || size)
+      const bytesWritten = Number(res?.bytesWritten ?? size)
+      if (bytesWritten !== size) throw new Error('录音文件写入不完整')
       this.audioWritePosition += bytesWritten
       this.audioPayloadBytes += bytesWritten
     },
@@ -1393,15 +1522,18 @@ export default {
         }
 
         const audioConfig = this.audioConfig || FOLIO_DEFAULT_AUDIO_CONFIG
-        if (this.audioFileFd && isPcmAudioConfig(audioConfig)) {
+        if (!this.audioPayloadBytes) throw new Error('没有可保存的音频，请检查录音卡')
+        if (isPcmAudioConfig(audioConfig)) {
+          if (!this.audioFileFd) this.audioFileFd = (await callFs('open', { filePath: this.audioFilePath, flag: 'r+' })).fd
           const header = buildWavHeader(this.audioPayloadBytes, audioConfig)
-          await callFs('write', {
+          const result = await callFs('write', {
             fd: this.audioFileFd,
             data: header,
             offset: 0,
             length: header.byteLength,
             position: 0,
           })
+          if ((result?.bytesWritten ?? header.byteLength) !== header.byteLength) throw new Error('录音文件头写入失败')
         }
 
         this.audioFileFinalized = true
@@ -1413,9 +1545,7 @@ export default {
     },
 
     async stopRecording() {
-      if (this.stopRecordingPending) {
-        return this.recordedFilePath || this.audioFilePath
-      }
+      if (this.stopRecordingPending) throw new Error('录音正在停止，请稍后重试')
       if (!this.isRecording && this.recordedFilePath) {
         return this.recordedFilePath
       }
@@ -1425,8 +1555,13 @@ export default {
           await folioBleManager.stopRealtimeRecording().catch(() => null)
           await new Promise((resolve) => setTimeout(resolve, 240))
         }
+        this.pauseSessionClock()
         this.isRecording = false
-        await this.flushAudioWrites()
+        await this.flushAudioWrites().catch((error) => {
+          // 只有用户确认后才允许提交中断前成功写入的音频。
+          if (!this.incompleteAudio || !this.audioPayloadBytes) throw error
+          this.audioWriteTask = null
+        })
         if (!this.audioFilePath) {
           return this.recordedFilePath
         }
@@ -1441,7 +1576,7 @@ export default {
         clearInterval(this.pingTimer)
       }
       this.pingTimer = setInterval(() => {
-        if (this.socketTask && this.wsConnected) {
+        if (!this.recordOnly && this.socketTask && this.wsConnected) {
           this.socketTask.send({ data: JSON.stringify({ type: 'ping' }) })
         }
       }, 15000)
@@ -1467,9 +1602,7 @@ export default {
     getMeetingOffsetMs() {
       if (!this.sessionClockStarted) return 0
       const localElapsedMs = this.sessionStartTime ? Math.max(0, Date.now() - this.sessionStartTime) : 0
-      if (this.debugMockMode) {
-        return localElapsedMs
-      }
+      if (this.recordOnly || this.debugMockMode) return this.capturedMs + localElapsedMs
       let transcriptOffsetMs = 0
       for (let i = this.transcripts.length - 1; i >= 0; i--) {
         const end = Number(this.transcripts[i].endMs ?? this.transcripts[i].startMs ?? 0)
@@ -1478,7 +1611,7 @@ export default {
           break
         }
       }
-      return Math.max(transcriptOffsetMs, Number(this.sessionBaseOffsetMs || 0), localElapsedMs)
+      return Math.max(transcriptOffsetMs, Number(this.sessionBaseOffsetMs || 0), this.capturedMs + localElapsedMs)
     },
 
     // 重点边界专用：锚定在「音频/转录时间轴」上，而非墙钟。
@@ -1488,8 +1621,12 @@ export default {
     // 导致刚说完的最后一句框不进来。这里只取音频时间轴，仅在尚无音频时回退墙钟。
     getFocusOffsetMs() {
       if (!this.sessionClockStarted) return 0
-      if (this.debugMockMode) {
-        return this.sessionStartTime ? Math.max(0, Date.now() - this.sessionStartTime) : 0
+      if (this.recordOnly || this.debugMockMode) {
+        if (this.audioPayloadBytes && this.audioConfig && isPcmAudioConfig(this.audioConfig)) {
+          const { sampleRate, channels, bitsPerSample } = this.audioConfig
+          return Math.round(this.audioPayloadBytes * 8000 / (sampleRate * channels * bitsPerSample))
+        }
+        return this.getMeetingOffsetMs()
       }
       let transcriptOffsetMs = 0
       for (let i = this.transcripts.length - 1; i >= 0; i--) {
@@ -1501,7 +1638,7 @@ export default {
       }
       const audioTimelineMs = Math.max(transcriptOffsetMs, Number(this.sessionBaseOffsetMs || 0))
       if (audioTimelineMs > 0) return audioTimelineMs
-      return this.sessionStartTime ? Math.max(0, Date.now() - this.sessionStartTime) : 0
+      return this.getMeetingOffsetMs()
     },
 
     getClockHm() {
@@ -1509,7 +1646,7 @@ export default {
     },
 
     _sendFocusWs(type, segmentCode) {
-      if (this.socketTask && this.wsConnected) {
+      if (!this.recordOnly && this.socketTask && this.wsConnected) {
         try {
           const msg = { type }
           if (segmentCode) msg.segmentCode = segmentCode
@@ -1519,6 +1656,16 @@ export default {
     },
 
     async toggleFocus() {
+      if (this.isLeaving || this.focusPending) return
+      this.focusPending = true
+      try {
+        await this.updateFocus()
+      } finally {
+        this.focusPending = false
+      }
+    },
+
+    async updateFocus() {
       if (!this.meetingControlsEnabled) {
         uni.showToast({ title: '请先连接蓝牙录音卡', icon: 'none' })
         return
@@ -1612,6 +1759,11 @@ export default {
             }
           } catch (e) {
             this.errorMsg = e.message || '结束重点失败'
+            if (this.recordOnly) {
+              this.focusActive = true
+              if (localIdx >= 0) this.focusSegments[localIdx].endOffsetMs = null
+              return
+            }
           }
           this.focusSegmentId = ''
           this.activeFocusStartMs = 0
@@ -1666,24 +1818,19 @@ export default {
     },
 
     async handleEndMeeting() {
-      if (this.isLeaving) return
-      if (!this.meetingControlsEnabled) {
-        uni.showToast({ title: '请先连接蓝牙录音卡', icon: 'none' })
-        return
-      }
+      if (this.isLeaving || !this.sessionClockStarted || this.startRecordingPending || this.savePending) return
       uni.showModal({
         title: '确认结束',
         content: '确定要结束当前会议吗？录音将停止并保存。',
         success: async (res) => {
           if (!res.confirm) return
-          this.isLeaving = true
           await this.finalizeMeetingAndLeave()
         },
       })
     },
 
     async handleUnexpectedDisconnect(message) {
-      if (this.isLeaving || this.meetingEnded || this.interruptedNavigating || !this.meetingId) return
+      if (!this.sessionClockStarted || this.isLeaving || this.savePending || this.meetingEnded || this.interruptedNavigating || !this.meetingId) return
       if (this.debugMockMode) {
         this.errorMsg = message || '蓝牙录音卡连接已断开'
         return
@@ -1709,8 +1856,8 @@ export default {
         this.resumeAfterInterrupt()
       }
       if (action.type === 'end') {
-        this.isLeaving = true
-        this.finalizeMeetingAndLeave()
+        this.interruptedNavigating = false
+        this.handleEndMeeting()
       }
     },
 
@@ -1718,10 +1865,10 @@ export default {
       this.interruptedNavigating = false
       this.errorMsg = ''
       try {
-        await resumeMeeting(this.meetingId)
-        await ensureRealtime().catch(() => {})
-        if (!this.socketTask) {
-          this.connectWebSocket()
+        if (!this.recordOnly) {
+          await resumeMeeting(this.meetingId)
+          await ensureRealtime().catch(() => this.fallbackToRecording())
+          if (!this.recordOnly && !this.socketTask) this.connectWebSocket()
         }
         if (!this.bleState.connected) {
           this.errorMsg = '设备未连接，请在"我的"页面完成蓝牙配对后返回'
@@ -1733,70 +1880,161 @@ export default {
       }
     },
 
-    async finalizeMeetingAndLeave() {
-      this.meetingEnded = true
-      this.errorMsg = ''
+    saveCheckpoint() {
+      if (!this.audioFilePath || !this.audioPayloadBytes || !this.recordingStorageKey || this.meetingEnded) return
+      this.checkpointAt = Date.now()
+      try {
+        uni.setStorageSync(this.recordingStorageKey, {
+          filePath: this.audioFilePath,
+          durationSec: this.pendingDurationSec || this.estimateDurationSec(),
+          config: this.audioConfig,
+          finalized: this.audioFileFinalized,
+          uploaded: this.audioUploaded,
+          incomplete: this.incompleteAudio,
+          recordOnly: this.recordOnly,
+          downgraded: this.downgraded,
+        })
+        this.recoverySaved = true
+      } catch {
+        this.recoverySaved = false
+        this.errorMsg = '本机存储空间不足，请勿退出录音页。'
+      }
+    },
 
-      if (this.debugMockMode) {
-        try {
-          await this.stopRecording()
-        } catch (e) {
-          this.errorMsg = e.message || '本地录音保存失败'
-        }
-        await folioBleManager.disconnect().catch(() => null)
-        setTimeout(() => {
-          uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/index/index' }) })
-        }, 200)
+    loadPendingRecording(pending) {
+      const suffix = String(this.meetingId).replace(/[^0-9a-z_-]/gi, '')
+      const prefix = `${getUserDataPath()}/folio_${suffix}_`
+      if (!pending.filePath.startsWith(prefix) || !/^\d+\.(wav|mp3|ogg)$/.test(pending.filePath.slice(prefix.length))) {
+        throw new Error('本机录音路径无效，请检查录音卡中的原件')
+      }
+      this.audioFilePath = pending.filePath
+      this.audioFileFinalized = !!pending.finalized
+      this.audioUploaded = !!pending.uploaded
+      this.audioConfig = pending.config || FOLIO_DEFAULT_AUDIO_CONFIG
+      this.incompleteAudio = !!pending.incomplete
+      this.downgraded = !!pending.downgraded && !this.recordOnly
+      this.recordOnly = this.recordOnly || !!pending.recordOnly
+      this.pendingDurationSec = pending.durationSec || 1
+      this.sessionText = this.formatHms(this.pendingDurationSec * 1000)
+      this.savePending = true
+      this.recoverySaved = true
+      this.restoreFile = !this.audioUploaded
+      this.errorMsg = this.audioUploaded ? '录音已上传，请确认结束会议。' : '本机有未提交的录音，请确认后继续保存。'
+    },
+
+    async recoverLocalFile() {
+      const { stats } = await callFs('stat', { path: this.audioFilePath })
+      const pcm = isPcmAudioConfig(this.audioConfig)
+      const headerSize = pcm ? buildWavHeader(0, this.audioConfig).byteLength : 0
+      this.audioPayloadBytes = stats.size - headerSize
+      if (!(this.audioPayloadBytes > 0)) throw new Error('本机录音为空，请检查录音卡中的原件')
+      if (pcm) this.pendingDurationSec = this.estimateDurationSec()
+      if (this.audioFileFinalized) this.recordedFilePath = this.audioFilePath
+      this.restoreFile = false
+    },
+
+    async retrySave() {
+      if (this.isLeaving || !this.savePending) return
+      // 仅补调 end 不会发送音频。任何重新上传（包括本机恢复）都需再次确认。
+      if (this.cloudRecognition && !this.audioUploaded) {
+        const agreed = await confirmCloudRecognition(true)
+        if (!agreed) return
+      }
+      if (this.incompleteAudio) {
+        const confirmed = await new Promise((resolve) => uni.showModal({
+          title: '仅保存已录部分？',
+          content: '录音写入中断，只能提交成功保存的部分。请保留录音卡上的原件。',
+          confirmText: '保存部分',
+          success: (res) => resolve(res.confirm),
+          fail: () => resolve(false),
+        }))
+        if (!confirmed) return
+        this.incompleteAudio = false
+      }
+      await this.finalizeMeetingAndLeave()
+    },
+
+    async finalizeMeetingAndLeave() {
+      if (this.isLeaving || this.meetingEnded || this.startRecordingPending) return
+      if (this.focusPending) {
+        uni.showToast({ title: '正在保存重点，请稍后结束会议', icon: 'none' })
         return
       }
-
-      if (this.focusActive && this.focusSegmentId) {
-        try {
-          await endFocusSegment(this.meetingId, this.focusSegmentId, {
-            endOffsetMs: this.getFocusOffsetMs(),
-            endReason: 'meetingEnded',
-          })
-        } catch (e) { /* ignore */ }
-        this.focusActive = false
-      }
-
-      let filePath = ''
+      this.isLeaving = true
+      this.savePending = true
+      this.errorMsg = ''
+      this.stopHeartbeat()
+      if (this.statusTimer) clearInterval(this.statusTimer)
       try {
-        filePath = await this.stopRecording()
-      } catch (e) {
-        this.errorMsg = e.message || '录音保存失败，但会议会继续结束'
-        await this.closeAudioFileHandle().catch(() => null)
-      }
-
-      if (this.socketTask && this.wsConnected) {
-        try {
-          this.socketTask.send({ data: JSON.stringify({ type: 'end' }) })
-        } catch (e) { /* ignore */ }
-      }
-      this.closeSocket()
-
-      if (filePath && this.meetingId) {
-        try {
-          const durationSec = this.estimateDurationSec()
-          const uploadName = filePath.split('/').pop() || 'recording.wav'
-          await uploadRealtimeAudio(this.meetingId, filePath, durationSec, uploadName)
-        } catch (e) {
-          this.errorMsg = '录音上传失败，但会议已正常结束'
+        if (this.restoreFile) await this.recoverLocalFile()
+        if (!this.audioUploaded) {
+          const filePath = await this.stopRecording()
+          if (this.debugMockMode) {
+            this.meetingEnded = true
+            this.navigateHome()
+            return
+          }
+          if (!filePath || !this.audioPayloadBytes || !this.audioFileFinalized) {
+            throw new Error('尚未收到可保存的音频，请重新开始录音')
+          }
+          this.pendingDurationSec = this.pendingDurationSec || this.estimateDurationSec()
+          this.saveCheckpoint()
+          if (this.incompleteAudio) throw new Error('录音写入中断，重试可选择保存已录部分')
+          this.assertRecordingAccount()
+          // 断网降级时登记可能尚未成功，先让服务端确认需要整段转写。
+          if (this.downgraded && !this.recordingRegistered) await this.registerRecording()
+          if (this.focusActive && this.focusSegmentId) {
+            await endFocusSegment(this.meetingId, this.focusSegmentId, {
+              endOffsetMs: this.getFocusOffsetMs(),
+              endReason: 'meetingEnded',
+            }).catch(() => null)
+            this.focusActive = false
+          }
+          this.assertRecordingAccount()
+          await uploadRealtimeAudio(this.meetingId, filePath, this.pendingDurationSec, filePath.split('/').pop())
+          this.audioUploaded = true
+          this.saveCheckpoint()
         }
-      }
-
-      await folioBleManager.disconnect().catch(() => null)
-
-      try {
+        this.assertRecordingAccount()
+        if (!this.recordOnly && this.socketTask && this.wsConnected) {
+          try { this.socketTask.send({ data: JSON.stringify({ type: 'end' }) }) } catch { /* HTTP 结束兜底 */ }
+        }
         await endMeeting(this.meetingId)
-      } catch (e) { /* ignore */ }
-
-      setTimeout(() => {
-        uni.redirectTo({ url: `/pages/meeting/detail?id=${this.meetingId}` })
-      }, 300)
+        this.meetingEnded = true
+        try { uni.removeStorageSync(this.recordingStorageKey) } catch { /* 已成功保存 */ }
+        await callFs('unlink', { filePath: this.audioFilePath }).catch(() => null)
+        uni.redirectTo({ url: `/pages/meeting/detail?id=${encodeURIComponent(this.meetingId)}` })
+      } catch (e) {
+        this.errorMsg = e.message || e.errMsg || '会议保存失败，请保留录音并重试'
+        if (!this.audioUploaded && !this.restoreFile && !this.audioPayloadBytes && !this.stopRecordingPending) {
+          await this.closeAudioFileHandle()
+          if (this.audioFilePath) await callFs('unlink', { filePath: this.audioFilePath }).catch(() => null)
+          this.audioFilePath = ''
+          this.audioConfig = null
+          this.sessionClockStarted = false
+          this.capturedMs = 0
+          this.savePending = false
+          this.audioWriteTask = null
+          this.incompleteAudio = false
+          this.recordOnly = true
+        }
+      } finally {
+        this.closeSocket()
+        this.stopLiveDraftTrimTimer()
+        this.clearPendingPartial()
+        this.setKeepScreenOn(false)
+        backgroundKeepAlive.stop()
+        if (this.savePending && this.folioBound) {
+          this.unbindFolioEvents()
+          await folioBleManager.disconnect().catch(() => null)
+        }
+        this.isLeaving = false
+      }
     },
 
     closeSocket() {
+      if (this.wsOpenTimer) clearTimeout(this.wsOpenTimer)
+      this.wsOpenTimer = null
       if (this.pingTimer) {
         clearInterval(this.pingTimer)
         this.pingTimer = null
@@ -1825,10 +2063,16 @@ export default {
       return Math.max(1, Math.floor((Date.now() - this.sessionStartTime) / 1000))
     },
 
+    pauseSessionClock() {
+      if (this.sessionStartTime) this.capturedMs += Math.max(0, Date.now() - this.sessionStartTime)
+      this.sessionStartTime = 0
+    },
+
     markSessionStarted() {
+      if (!this.sessionStartTime) this.sessionStartTime = Date.now()
+      this.startHeartbeat()
       if (this.sessionClockStarted) return
       this.sessionClockStarted = true
-      this.sessionStartTime = Date.now()
       if (!this.meetingStartedAt) {
         this.meetingStartedAt = new Date().toISOString()
       }
@@ -1849,26 +2093,27 @@ export default {
     },
 
     cleanup() {
+      this.isLeaving = true
       if (this.sessionTimer) clearInterval(this.sessionTimer)
       if (this.statusTimer) clearInterval(this.statusTimer)
       if (this.pingTimer) clearInterval(this.pingTimer)
-      if (this.wsReconnectTimer) {
-        clearTimeout(this.wsReconnectTimer)
-        this.wsReconnectTimer = null
-      }
+      this.stopHeartbeat()
       this.stopLiveDraftTrimTimer()
       this.clearPendingPartial()
       // 离开录音页：恢复系统息屏策略，停止后台音频保活
       this.setKeepScreenOn(false)
       backgroundKeepAlive.stop()
+      const ownsDevice = this.folioBound
       this.unbindFolioEvents()
       this.closeSocket()
-      if (this.audioFileFd) {
-        this.saveRecordedAudioFile().catch(() => {
+      if (this.isRecording || (this.audioFileFd && !this.audioFileFinalized)) {
+        this.stopRecording().then(() => this.saveCheckpoint()).catch(() => {
+          this.saveCheckpoint()
           this.closeAudioFileHandle().catch(() => null)
+        }).finally(() => {
+          if (ownsDevice) folioBleManager.disconnect().catch(() => null)
         })
-      }
-      if (this.bleState.connected) {
+      } else if (ownsDevice) {
         folioBleManager.disconnect().catch(() => null)
       }
     },
@@ -1942,6 +2187,23 @@ export default {
   position: relative;
   z-index: 1;
   box-sizing: border-box;
+}
+
+.record-only-panel {
+  margin: 18rpx 0;
+  padding: 26rpx;
+  border-radius: 24rpx;
+  background: #fff;
+  color: #475569;
+  font-size: 26rpx;
+  line-height: 1.55;
+}
+.record-only-title { display: block; font-size: 30rpx; font-weight: 600; color: #1e293b; margin-bottom: 6rpx; }
+.record-focus { display: flex; justify-content: space-between; padding-top: 16rpx; color: #4338ca; }
+.meeting-info-panel.recording-info { max-height: none; background: #fff; }
+.recording-info .session-duration { font-size: 60rpx; letter-spacing: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .realtime-page .wave-active .wave-bar, .realtime-page .rec-ping { animation: none; }
 }
 
 .workspace {

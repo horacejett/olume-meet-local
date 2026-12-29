@@ -7,8 +7,11 @@ import os
 import subprocess
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from uuid import uuid4
+from pathlib import Path
+
+from flask import current_app
 
 from extensions import db
 from utils.timezone import now_china
@@ -30,6 +33,7 @@ from services.mock_ai import (
     build_keywords,
 )
 from services.model_controller import _ensure_summary
+from services.meeting_recovery import RECORDING_TTL_SEC
 from services.meeting_chunks import replace_meeting_text_chunks
 from services.offline_asr import call_offline_asr
 from services.offline_cards import merge_offline_transcript_rows
@@ -37,13 +41,15 @@ from services.summary_provider import build_fallback_focus_summary, call_summary
 from services.summary_template_selection import resolve_enabled_summary_template
 from services.transcript_chunker import build_transcript_chunks
 
-_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="offline-task")
 _LOCKS: dict[int, threading.Lock] = {}
 _LOCKS_GUARD = threading.Lock()
 MEETING_IN_PROGRESS_ERROR_CODE = "MEETING_IN_PROGRESS"
 MEETING_IN_PROGRESS_MESSAGE = "当前已有会议进行中，请等待会议结束"
 
+# Shared with the short recording-start transaction. Recording alone does not
+# reserve the ASR slot or delay queued offline work.
 _SCHEDULER_CONDITION = threading.Condition()
+CAPTURE_LOCK = threading.RLock()
 _ACTIVE_REALTIME_MEETING_ID: int | None = None
 _OFFLINE_QUEUE: list[tuple[str, object, int]] = []
 _OFFLINE_QUEUE_KEYS: set[tuple[str, int]] = set()
@@ -90,8 +96,11 @@ def _release_stale_realtime_slot() -> None:
     if active_id is None:
         return
     meeting = Meeting.query.get(active_id)
+    # A newly reserved in-memory slot can precede its first persisted status.
+    if meeting is None:
+        return
     live = (
-        meeting is not None
+        meeting.ended_at is None
         and str(meeting.status or "").upper() == "TRANSCRIBING"
         and str(meeting.source_type or "").upper() == "REALTIME"
     )
@@ -110,7 +119,7 @@ def _has_active_realtime_in_db(*, exclude_meeting_id: int | None = None) -> bool
     active_started_after = now_china() - timedelta(seconds=_active_realtime_window_sec())
     query = (
         Meeting.query
-        .filter(Meeting.status == "TRANSCRIBING")
+        .filter(Meeting.status == "TRANSCRIBING", Meeting.ended_at.is_(None))
         .filter(Meeting.source_type == "REALTIME")
         .filter(Meeting.started_at >= active_started_after)
     )
@@ -138,13 +147,21 @@ def realtime_session_conflict(*, exclude_meeting_id: int | None = None) -> dict 
     return None
 
 
-def realtime_creation_conflict() -> dict | None:
-    """Only a genuinely live realtime session may block creating another meeting.
+def recording_conflict(exclude_meeting_id: int | None = None) -> dict | None:
+    query = Meeting.query.filter(
+        Meeting.source_type == "REALTIME", Meeting.status == "RECORDING",
+        Meeting.ended_at.is_(None),
+        Meeting.recording_heartbeat >= now_china() - timedelta(seconds=RECORDING_TTL_SEC),
+    )
+    if exclude_meeting_id is not None:
+        query = query.filter(Meeting.id != exclude_meeting_id)
+    if query.first():
+        return {"code": MEETING_IN_PROGRESS_ERROR_CODE, "message": MEETING_IN_PROGRESS_MESSAGE}
+    return None
 
-    QUEUED / CREATED / PAUSED / FAILED must never block. Those records should
-    surface as exception meetings so the user can delete or retry them.
-    """
-    return realtime_session_conflict()
+
+def realtime_creation_conflict() -> dict | None:
+    return recording_conflict() or realtime_session_conflict()
 
 
 def try_start_realtime_session(meeting_id: int, user_id: int | None = None) -> tuple[bool, dict]:
@@ -155,6 +172,8 @@ def try_start_realtime_session(meeting_id: int, user_id: int | None = None) -> t
     Stale slots (meeting already QUEUED/COMPLETED/FAILED) are released first.
     """
     global _ACTIVE_REALTIME_MEETING_ID
+    if conflict := recording_conflict(meeting_id):
+        return False, conflict
     del user_id  # reserved for future per-user policy; current requirement is global.
     _release_stale_realtime_slot()
     with _SCHEDULER_CONDITION:
@@ -237,7 +256,7 @@ def _enqueue_serial_task(kind: str, app, meeting_id: int) -> bool:
     key = (kind, int(meeting_id))
     with _SCHEDULER_CONDITION:
         _start_offline_worker_locked()
-        if key in _OFFLINE_QUEUE_KEYS:
+        if key in _OFFLINE_QUEUE_KEYS or key == _ACTIVE_OFFLINE_TASK:
             return False
         _OFFLINE_QUEUE.append((kind, app, int(meeting_id)))
         _OFFLINE_QUEUE_KEYS.add(key)
@@ -289,6 +308,8 @@ def _offline_worker_loop() -> None:
                 _run_realtime_refine(app, meeting_id)
             elif kind == "summary":
                 _run_summary_generation(app, meeting_id)
+            elif kind == "playback":
+                _prepare_saved_playback(app, meeting_id)
             else:
                 log.warning("[scheduler] unknown offline task kind=%s meeting=%s", kind, meeting_id)
         except Exception as exc:
@@ -382,7 +403,7 @@ def _wait_for_idle_streaming(app, meeting_id: int, *, max_wait_sec: float, poll_
             active_started_after = now_china() - timedelta(seconds=active_window_sec)
             active = (
                 Meeting.query
-                .filter(Meeting.status == "TRANSCRIBING")
+                .filter(Meeting.status == "TRANSCRIBING", Meeting.ended_at.is_(None))
                 .filter(Meeting.source_type == "REALTIME")
                 .filter(Meeting.id != meeting_id)
                 .filter(Meeting.started_at >= active_started_after)
@@ -441,21 +462,23 @@ def _resolve_audio_source(meeting: Meeting) -> str | None:
     实时会议早期版本可能只存了 ``audio_file_name`` 而 ``audio_url`` 为空，
     这里再补一个兜底：扫 ``uploads/meetings/<id>/realtime/`` 目录找匹配文件。
     """
+    root = Path(current_app.config["UPLOAD_DIR"]).resolve()
     source = (meeting.audio_url or "").strip()
     if source:
         if source.startswith("/uploads/"):
-            base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-            local_path = os.path.join(base_dir, source.lstrip("/"))
-            if os.path.exists(local_path):
-                return local_path
+            local_path = (root / source.removeprefix("/uploads/")).resolve()
+            if not local_path.is_relative_to(root / "meetings" / str(meeting.id)) and local_path.is_relative_to(root / "meetings"):
+                return None
+            if local_path.is_relative_to(root) and local_path.is_file():
+                return str(local_path)
+            return None
         return source
 
     # 兜底：实时录音的本地存储路径
     file_name = (meeting.audio_file_name or "").strip()
     if not file_name:
         return None
-    base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    realtime_dir = os.path.join(base_dir, "uploads", "meetings", str(meeting.id), "realtime")
+    realtime_dir = root / "meetings" / str(meeting.id) / "realtime"
     if not os.path.isdir(realtime_dir):
         return None
     # 优先选 mp3（已转码、播放兼容性好），否则任何匹配后缀的录音
@@ -509,7 +532,7 @@ def _finalize_audio_for_playback(meeting: Meeting) -> None:
     abs_path = resolve_meeting_audio_path(meeting)
     if not abs_path:
         return
-    base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    base_dir = current_app.config["UPLOAD_DIR"]
     target_abs = abs_path
     ext = os.path.splitext(abs_path)[1].lower().lstrip(".")
     if ext != "mp3":
@@ -523,7 +546,7 @@ def _finalize_audio_for_playback(meeting: Meeting) -> None:
             )
             if res.returncode == 0 and os.path.isfile(mp3_abs):
                 target_abs = mp3_abs
-                new_url = "/" + os.path.relpath(mp3_abs, base_dir).replace(os.sep, "/")
+                new_url = "/uploads/" + os.path.relpath(mp3_abs, base_dir).replace(os.sep, "/")
                 meeting.audio_url = new_url
                 af = meeting.audio_files.order_by(AudioFile.created_at.desc()).first()
                 if af:
@@ -552,6 +575,83 @@ def _finalize_audio_for_playback(meeting: Meeting) -> None:
             af.duration_sec = dur
 
 
+def enqueue_playback_conversion(app, meeting_id: int) -> None:
+    _enqueue_serial_task("playback", app, meeting_id)
+
+
+def _prepare_saved_playback(app, meeting_id: int) -> None:
+    """Live transcripts can skip offline ASR, but AAC/WebM still needs portable playback."""
+    try:
+        with app.app_context():
+            meeting = db.session.get(Meeting, meeting_id)
+            if meeting and meeting.recording_digest:
+                _finalize_audio_for_playback(meeting)
+                db.session.commit()
+    except Exception:
+        logging.getLogger(__name__).warning("录音转码失败，保留原始录音 meeting=%s", meeting_id, exc_info=True)
+
+
+def _snapshot_transcript_segments(meeting: Meeting, *, reason: str) -> int:
+    """Keep original timestamps and speaker metadata in the replacement transaction."""
+    from models.transcript_segment_history import TranscriptSegmentHistory
+
+    try:
+        with db.session.begin_nested():
+            rows = meeting.transcript_segments.order_by(TranscriptSegment.start_ms, TranscriptSegment.id).all()
+            payload = [
+                {col.name: getattr(row, col.name) for col in TranscriptSegment.__table__.columns}
+                for row in rows
+            ]
+            db.session.add(TranscriptSegmentHistory(
+                meeting_id=meeting.id, snapshot_reason=reason, row_count=len(rows),
+                payload_json=json.dumps(payload, default=str, ensure_ascii=False),
+                meta_json=json.dumps({
+                    "source_type": meeting.source_type, "audio_duration_sec": meeting.audio_duration_sec,
+                    "transcript_count_before": meeting.transcript_count, "refine_status": meeting.refine_status,
+                }),
+            ))
+        return len(rows)
+    except Exception:
+        logging.getLogger(__name__).exception("保存原始转写快照失败 meeting=%s", meeting.id)
+        return 0
+
+
+def _replace_previous_transcripts(meeting: Meeting) -> None:
+    if meeting.transcript_segments.first() is not None:
+        if not _snapshot_transcript_segments(meeting, reason="pre_refine"):
+            raise RuntimeError("无法备份原逐字稿，已取消替换")
+        meeting.transcript_segments.delete()
+    MeetingSpeaker.query.filter_by(meeting_id=meeting.id).delete()
+
+
+def _transcribe(meeting: Meeting, *, prefer_qwen: bool) -> dict:
+    if meeting.recognition_engine != "volcengine":
+        return call_offline_asr(
+            meeting.title or "会议纪要", _resolve_audio_source(meeting),
+            user_id=meeting.user_id, prefer_qwen=prefer_qwen,
+        )
+
+    from services import volcengine
+    from services.recognition import authorized_audio
+
+    source = authorized_audio(meeting)
+    resume = bool(meeting.cloud_request_id)
+    if not resume:
+        # Commit before the network call. Even if we lose the submit response
+        # or the process exits, retry will first look up this exact task.
+        meeting.cloud_request_id = str(uuid4())
+        db.session.commit()
+    try:
+        return volcengine.transcribe(
+            source, user_id=meeting.user_id, request_id=meeting.cloud_request_id, resume=resume,
+        )
+    except volcengine.VolcError as exc:
+        if not exc.retryable:
+            meeting.cloud_request_id = None
+            db.session.commit()
+        raise
+
+
 def _run_offline_processing(app, meeting_id: int) -> None:
     lock = _meeting_lock(meeting_id)
     if not lock.acquire(blocking=False):
@@ -568,24 +668,12 @@ def _run_offline_processing(app, meeting_id: int) -> None:
             meeting.error_message = None
             db.session.commit()
 
-            # Simulate process steps; keep short to avoid blocking tests.
-            for progress in (20, 45, 65):
-                time.sleep(0.15)
-                meeting.processing_progress = progress
-                db.session.commit()
-
-            _wait_until_realtime_idle(app, meeting_id=meeting_id)
-            db.session.refresh(meeting)
-            meeting.status = "TRANSCRIBING"
-            db.session.commit()
-
-            asr_result = call_offline_asr(
-                meeting.title or "会议纪要",
-                _resolve_audio_source(meeting),
-                user_id=meeting.user_id,
-                prefer_qwen=_offline_prefer_qwen(meeting),
-            )
+            prefer_qwen = (_realtime_refine_use_qwen() if meeting.live_transcription
+                           else _offline_prefer_qwen(meeting))
+            asr_result = _transcribe(meeting, prefer_qwen=prefer_qwen)
             transcript_rows = merge_offline_transcript_rows(asr_result["rows"])
+            if not transcript_rows:
+                raise RuntimeError("没有可用的转写片段，已保留原录音和已有逐字稿")
 
             # ── Qwen3.5-4B 中文 ASR 文本纠错 ──
             # 写库前对 FunASR 输出做逐条修字（同音字、字串错配、标点/断句）。
@@ -611,7 +699,7 @@ def _run_offline_processing(app, meeting_id: int) -> None:
                 logging.getLogger(__name__).warning(
                     "[offline] meeting=%s 文本纠错异常，回退原文: %s", meeting_id, correct_exc)
 
-            meeting.transcript_segments.delete()
+            _replace_previous_transcripts(meeting)
             for row in transcript_rows:
                 db.session.add(
                     TranscriptSegment(
@@ -627,7 +715,7 @@ def _run_offline_processing(app, meeting_id: int) -> None:
                         is_highlight=False,
                     )
                 )
-            db.session.commit()
+            db.session.flush()
             update_meeting_transcript_highlights(meeting.id)
 
             keywords = build_keywords((item["content"] for item in transcript_rows))
@@ -658,9 +746,12 @@ def _run_offline_processing(app, meeting_id: int) -> None:
             time.sleep(0.1)
             meeting.status = "COMPLETED"
             meeting.processing_progress = 100
+            summarize = (meeting.task_type or "").upper() != "TRANSCRIPT_ONLY"
+            meeting.summary_status = "GENERATING" if summarize else "IDLE"
             db.session.commit()
 
-        enqueue_summary_generation(app, meeting_id)
+        if summarize:
+            enqueue_summary_generation(app, meeting_id)
     except Exception as exc:  # pragma: no cover
         with app.app_context():
             meeting = Meeting.query.get(meeting_id)
@@ -759,12 +850,7 @@ def _run_realtime_refine(app, meeting_id: int) -> None:
             # 显式 prefer_qwen 让"实时会议 refine"与"用户主动上传离线会议"在 Qwen 混合
             # 开关上彻底独立：实时 refine 默认走 FunASR-only，避免长片段语言模型幻听；
             # 离线上传保留 OFFLINE_ASR_USE_QWEN 行为（在服务端按环境变量决定）。
-            asr_result = call_offline_asr(
-                meeting.title or "会议纪要",
-                audio_source,
-                user_id=meeting.user_id,
-                prefer_qwen=_realtime_refine_use_qwen(),
-            )
+            asr_result = _transcribe(meeting, prefer_qwen=_realtime_refine_use_qwen())
             transcript_rows = asr_result.get("rows") or []
             if not transcript_rows:
                 raise RuntimeError("离线 ASR 返回空 transcript")
@@ -794,8 +880,7 @@ def _run_realtime_refine(app, meeting_id: int) -> None:
             # ── 事务覆盖：删旧 transcript / meeting_speakers，插新 ──
             # transcript_segments 与 meeting_speakers 都按 meeting_id 隔离，
             # 删的范围明确，没有跨会议风险。
-            meeting.transcript_segments.delete()
-            MeetingSpeaker.query.filter_by(meeting_id=meeting.id).delete()
+            _replace_previous_transcripts(meeting)
 
             for row in transcript_rows:
                 db.session.add(
@@ -812,7 +897,7 @@ def _run_realtime_refine(app, meeting_id: int) -> None:
                         is_highlight=False,
                     )
                 )
-            db.session.commit()
+            db.session.flush()
             update_meeting_transcript_highlights(meeting.id)
 
             # ── 关键词 ──
@@ -829,7 +914,12 @@ def _run_realtime_refine(app, meeting_id: int) -> None:
                 )
 
             meeting.transcript_count = len(transcript_rows)
+            meeting.status = "COMPLETED"
+            meeting.processing_progress = 100
             meeting.refine_status = "COMPLETED"
+            summarize = (meeting.task_type or "").upper() != "TRANSCRIPT_ONLY"
+            if summarize:
+                meeting.summary_status = "GENERATING"
             meeting.error_code = None
             meeting.error_message = None
             db.session.commit()
@@ -841,7 +931,8 @@ def _run_realtime_refine(app, meeting_id: int) -> None:
 
         # ── 入队重新生成总结（用新的 transcript） ──
         # summary 失败不影响 refine 自身的成功状态。
-        enqueue_summary_generation(app, meeting_id)
+        if summarize:
+            enqueue_summary_generation(app, meeting_id)
     except Exception as exc:
         import traceback
         with app.app_context():
@@ -928,15 +1019,6 @@ def _run_summary_generation(app, meeting_id: int, _retry: int = 0) -> None:
                 db.session.commit()
             summary_template_meta = _summary_template_payload(summary_template)
 
-            # 确保总结模型可用（summary_server + transformers）
-            ensure_result = _ensure_summary()
-            if ensure_result.get("status") not in ("ok", "already_running"):
-                meeting.summary_status = "FAILED"
-                meeting.error_code = "SUMMARY_MODEL_UNAVAILABLE"
-                meeting.error_message = ensure_result.get("error", "总结模型启动失败")
-                db.session.commit()
-                return
-
             transcript_rows = [
                 {
                     "content": item.content,
@@ -951,18 +1033,18 @@ def _run_summary_generation(app, meeting_id: int, _retry: int = 0) -> None:
             ]
 
             if not transcript_rows:
-                _upsert_summary_row(
-                    meeting.id,
-                    "all",
-                    {
-                        "topic": meeting.title or "暂无转录内容",
-                        "conclusions": ["暂无可用于总结的转录内容。"],
-                        "decisions": [],
-                        "todos": [],
-                    },
-                    summary_template_id=summary_template.id if summary_template else None,
-                )
-                meeting.summary_status = "COMPLETED"
+                meeting.summary_status = "FAILED"
+                meeting.error_code = "NO_TRANSCRIPT"
+                meeting.error_message = "尚无可供总结的逐字稿，请先转写录音"
+                db.session.commit()
+                return
+
+            # 确保总结模型可用（summary_server + transformers）
+            ensure_result = _ensure_summary()
+            if ensure_result.get("status") not in ("ok", "already_running"):
+                meeting.summary_status = "FAILED"
+                meeting.error_code = "SUMMARY_MODEL_UNAVAILABLE"
+                meeting.error_message = ensure_result.get("error", "总结模型启动失败")
                 db.session.commit()
                 return
 
@@ -1050,15 +1132,7 @@ def _run_summary_generation(app, meeting_id: int, _retry: int = 0) -> None:
             or "cuda out of memory" in str(exc).lower()
             or "out of memory" in str(exc).lower()
         ):
-            # OOM：先释放 Qwen 显存再重试（会议 328）；超时同样自动重试一次。
-            if "out of memory" in str(exc).lower():
-                try:
-                    from services.model_controller import _maybe_free_vram_for_summary
-
-                    relief = _maybe_free_vram_for_summary()
-                    log.info("总结 OOM 后显存释放 meeting_id=%s relief=%s", meeting_id, relief)
-                except Exception as relief_exc:
-                    log.warning("总结 OOM 显存释放失败 meeting_id=%s: %s", meeting_id, relief_exc)
+            # External ASR stays available across summary retries.
             log.info("总结失败可重试，%ds 后自动重试 meeting_id=%s", 5, meeting_id)
             lock.release()
             time.sleep(5)

@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { Dialog } from '@headlessui/react'
+import { useRecognition } from '../hooks/useRecognition'
+import RecognitionSettings from '../components/RecognitionSettings'
 import { useNavigate } from 'react-router-dom'
 import { meetingApi, modelApi } from '../services/api'
 import SummaryTemplateSelector from '../components/SummaryTemplateSelector'
 
 export default function ImportPage() {
   const navigate = useNavigate()
+  const recognition = useRecognition('file')
   const [taskType, setTaskType] = useState<'regular' | 'dialect'>('regular')
   const [selectedSummaryTemplateId, setSelectedSummaryTemplateId] = useState('')
   const [encrypted, setEncrypted] = useState(false)
@@ -13,19 +17,7 @@ export default function ImportPage() {
   const [file, setFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [toast, setToast] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const toastTimerRef = useRef<number | null>(null)
-
-  const showToast = useCallback((message: string) => {
-    setToast(message)
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = window.setTimeout(() => setToast(''), 3000)
-  }, [])
-
-  useEffect(() => () => {
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
-  }, [])
 
   return (
     <div className="min-h-screen relative overflow-hidden">
@@ -63,17 +55,17 @@ export default function ImportPage() {
       <main className="max-w-7xl mx-auto px-8 py-10 filter blur-sm">
         <header className="mb-14">
           <h2 className="text-4xl font-bold text-slate-900 mb-3 tracking-tight">欢迎使用</h2>
-          <p className="text-slate-500 text-lg">基于离线AI处理技术，全面保障政企会议数据资产安全</p>
+          <p className="text-slate-500 text-lg">录音转写与会议纪要</p>
         </header>
       </main>
 
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
-        <button type="button" className="absolute inset-0 bg-slate-900/30 backdrop-blur-md" onClick={() => navigate('/')} />
-        <div
+      <Dialog open onClose={() => { if (!loading) navigate('/') }}
+        className="fixed inset-0 z-[90] flex items-center justify-center p-3 md:p-6 bg-slate-900/30 backdrop-blur-md">
+        <Dialog.Panel
           className="relative w-full max-w-[1280px] max-h-[calc(100vh-48px)] overflow-y-auto"
           onClick={(e) => e.stopPropagation()}
           style={{
-            background: 'rgba(255,255,255,0.55)',
+            background: '#F1F3F5',
             backdropFilter: 'blur(32px)',
             WebkitBackdropFilter: 'blur(32px)',
             border: '1px solid rgba(255,255,255,0.65)',
@@ -86,43 +78,45 @@ export default function ImportPage() {
               <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center shadow-md shadow-indigo-500/20">
                 <span className="material-symbols-outlined text-white text-lg">upload_file</span>
               </div>
-              <h3 className="text-base font-bold text-slate-800">导入本地音视频</h3>
+              <Dialog.Title className="text-base font-bold text-slate-800">导入本地音视频</Dialog.Title>
             </div>
             <button
               type="button"
-              className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-slate-100/60 text-slate-400 hover:text-slate-600 transition-colors"
+              aria-label="关闭导入窗口" disabled={loading}
+              className="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100/60 text-slate-400 hover:text-slate-600 transition-colors"
               onClick={() => navigate('/')}
             >
               <span className="material-symbols-outlined text-lg">close</span>
             </button>
           </div>
 
-          <div className="px-7 py-5">
+          <div className="px-4 sm:px-7 py-5">
             <SummaryTemplateSelector
               value={selectedSummaryTemplateId}
               onChange={setSelectedSummaryTemplateId}
               variant="import"
               before={(
                 <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".mp3,.wav,.mp4,.m4a,.aac,.flac,.ogg,.webm" disabled={loading}
+                className="hidden"
+                onChange={(e) => { setFile(e.target.files?.[0] || null); recognition.setConsent(false) }}
+              />
             <button
               type="button"
               className="group w-full border-2 border-dashed border-indigo-600/30 rounded-2xl p-8 flex flex-col items-center justify-center bg-white/20 hover:bg-white/40 hover:border-indigo-600/60 transition-all cursor-pointer"
               onClick={() => fileInputRef.current?.click()}
             >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".mp3,.wav,.mp4,.m4a,.aac,.flac,.ogg"
-                className="hidden"
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
-              />
               <div className="w-12 h-12 bg-white/70 rounded-full flex items-center justify-center shadow-sm mb-3 group-hover:scale-110 transition-transform duration-300">
                 <span className="material-symbols-outlined text-indigo-600 text-2xl">cloud_upload</span>
               </div>
-              <p className="text-slate-700 font-medium text-sm mb-1">{file ? file.name : '点击或拖拽音视频文件至此'}</p>
+              <p className="text-slate-700 font-medium text-sm mb-1 break-all">{file ? file.name : '点击选择音视频文件'}</p>
               <p className="text-slate-400 text-xs">支持 mp3, wav, mp4, m4a 等主流格式</p>
             </button>
 
+            <RecognitionSettings settings={recognition} disabled={loading} />
             <div>
               <label className="block text-xs font-semibold text-slate-500 mb-2 uppercase tracking-wider">任务类型</label>
               <div className="grid grid-cols-2 gap-3">
@@ -136,7 +130,7 @@ export default function ImportPage() {
                 >
                   <div className="min-w-0 flex-1 text-sm text-left">
                     <p className={`font-bold ${taskType === 'regular' ? 'text-indigo-600' : 'text-slate-700'} text-sm`}>普通会议</p>
-                    <p className="text-slate-500 text-xs mt-0.5">适用于标准普通话会议</p>
+                    <p className="text-slate-500 text-xs mt-0.5">普通话会议</p>
                   </div>
                   <span className={`material-symbols-outlined text-lg ${taskType === 'regular' ? 'text-indigo-600' : 'text-slate-300'}`}>
                     radio_button_checked
@@ -152,7 +146,7 @@ export default function ImportPage() {
                 >
                   <div className="min-w-0 flex-1 text-sm text-left">
                     <p className={`font-bold ${taskType === 'dialect' ? 'text-indigo-600' : 'text-slate-700'} text-sm`}>方言会议</p>
-                    <p className="text-slate-400 text-xs mt-0.5">仅支持陕西话</p>
+                    <p className="text-slate-400 text-xs mt-0.5">{recognition.engine === 'volcengine' ? '按引擎支持范围识别' : '仅支持陕西话'}</p>
                   </div>
                   <span className={`material-symbols-outlined text-lg ${taskType === 'dialect' ? 'text-indigo-600' : 'text-slate-300'}`}>
                     radio_button_checked
@@ -174,6 +168,9 @@ export default function ImportPage() {
                 </div>
                 <button
                   type="button"
+                  role="switch"
+                  aria-label="访问加密保护"
+                  aria-checked={encrypted}
                   onClick={() =>
                     setEncrypted((old) => {
                       if (old) setMeetingPassword('')
@@ -208,6 +205,7 @@ export default function ImportPage() {
           <div className="px-7 pb-5 flex justify-end gap-3 border-t border-white/30 pt-4">
             <button
               type="button"
+              disabled={loading}
               className="px-5 py-2.5 text-sm font-medium text-slate-600 bg-white/70 border border-white/80 rounded-xl hover:bg-white/90 transition-all shadow-sm"
               onClick={() => navigate('/meetings')}
             >
@@ -215,8 +213,10 @@ export default function ImportPage() {
             </button>
             <button
               type="button"
-              className="px-6 py-2.5 text-sm font-bold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-500/25 flex items-center gap-2"
+              className="disabled:opacity-50 disabled:cursor-not-allowed px-6 py-2.5 text-sm font-bold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-500/25 flex items-center gap-2"
+              disabled={loading || !file || !recognition.payload}
               onClick={async () => {
+                if (!recognition.payload || loading) return
                 setError('')
                 if (!file) {
                   setError('请先选择音视频文件')
@@ -224,24 +224,19 @@ export default function ImportPage() {
                 }
                 setLoading(true)
                 try {
-                  // 仅在真正开始离线任务时切换模型，避免页面访问即关闭实时模型。
-                  // 离线模型首次冷启动较慢，未就绪时后端会返回 status==='error'（HTTP 仍为 200），
-                  // 此时直接提示用户稍后重试，避免创建出无法解析的空会议。
-                  let offline
-                  try {
-                    offline = await modelApi.ensureOffline()
-                  } catch {
-                    showToast('离线模型服务连接失败，请稍后重试')
-                    return
-                  }
-                  if (!offline.success || offline.status === 'error') {
-                    showToast(offline.error || '离线模型正在启动，请稍后重试')
-                    return
+                  if (recognition.payload.recognitionEngine === 'local') {
+                    const offline = await modelApi.ensureOffline()
+                    if (!offline.success || offline.status === 'error') {
+                      setError(offline.error || '本地模型正在启动，请稍后重试')
+                      return
+                    }
                   }
 
                   let meetingId = ''
+                  let uploaded = false
                   try {
                     const meeting = await meetingApi.create({
+                      ...recognition.payload,
                       title: file.name.replace(/\.[^/.]+$/, '') || '导入会议',
                       status: 'CREATED',
                       sourceType: 'UPLOAD',
@@ -252,17 +247,14 @@ export default function ImportPage() {
                     })
                     meetingId = meeting.id
                     await meetingApi.uploadAudio(meeting.id, file)
+                    uploaded = true
                     const result = await meetingApi.startProcessing(meeting.id)
                     if (result.queued) {
-                      // 离线引擎繁忙（前序会议占用资源），已入队，跳转后在会议列表展示提示
-                      showToast(result.message || '离线引擎繁忙，已加入队列，等待前序会议结束后自动处理')
-                      sessionStorage.setItem('meeting_queue_notice', result.message)
-                      window.setTimeout(() => navigate('/meetings'), 1200)
-                      return
+                      sessionStorage.setItem('meeting_queue_notice', result.message || '录音已保存，正在排队等待转写。')
                     }
                     navigate('/meetings')
                   } catch (err: unknown) {
-                    if (meetingId) {
+                    if (meetingId && !uploaded) {
                       try {
                         await meetingApi.update(meetingId, {
                           status: 'FAILED',
@@ -288,16 +280,8 @@ export default function ImportPage() {
             </button>
           </div>
           {error && <p className="px-7 -mt-2 pb-4 text-xs text-rose-500">{error}</p>}
-        </div>
-      </div>
-      {toast && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[80]">
-          <div className="glass-panel rounded-xl px-4 py-2.5 text-[13px] font-medium text-slate-700 shadow-lg flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary text-base">info</span>
-            {toast}
-          </div>
-        </div>
-      )}
+        </Dialog.Panel>
+      </Dialog>
     </div>
   )
 }

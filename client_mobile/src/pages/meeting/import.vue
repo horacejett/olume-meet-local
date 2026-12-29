@@ -43,7 +43,7 @@
           </view>
 
           <!-- Task Type -->
-          <view class="section">
+          <view v-if="choice.recognitionEngine === 'local'" class="section">
             <text class="section-label">任务类型</text>
             <view class="radio-grid">
               <view
@@ -74,6 +74,9 @@
               </view>
             </view>
           </view>
+
+          <RecognitionOptions :choice="choice" :loading="loading" :warning="warning" :disabled="submitting"
+            @change="choice = $event" />
 
           <!-- Summary Template -->
           <view class="section">
@@ -134,7 +137,7 @@
 
       <!-- Footer -->
       <view class="sheet-footer">
-        <view class="submit-btn" :class="{ 'submit-btn-disabled': !selectedFile || submitting || (encrypted && !/^\d{4}$/.test(password)) }" @tap="submit">
+        <view class="submit-btn" :class="{ 'submit-btn-disabled': !ready || !selectedFile || submitting || (encrypted && !/^\d{4}$/.test(password)) }" @tap="submit">
           <text class="submit-btn-text">{{ submitting ? '解析中...' : '开始解析' }}</text>
         </view>
       </view>
@@ -147,6 +150,9 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import RecognitionOptions from '@/components/RecognitionOptions.vue'
+import { recognitionPayload } from '@/utils/recognition'
+import { useRecognition } from '@/utils/useRecognition'
 import { onShow } from '@dcloudio/uni-app'
 import { createMeeting, uploadAudio, startProcessing, ensureOffline, listSummaryTemplates, updateMeeting } from '@/api/meeting'
 import { AUTH_ACTIONS, consumePendingAuthorizedAction, promptPhoneLoginForAction } from '@/utils/authFlow'
@@ -199,7 +205,10 @@ onMounted(() => {
   loadSummaryTemplates()
 })
 
-onShow(() => {
+const { choice, ready, loading, warning, loadRecognition, resetConsent } = useRecognition()
+
+onShow(async () => {
+  await loadRecognition()
   // 从登录页授权返回后补拉一次模版列表
   loadSummaryTemplates()
   if (consumePendingAuthorizedAction(AUTH_ACTIONS.UPLOAD_CREATE)) {
@@ -213,6 +222,7 @@ function close() {
 }
 
 function chooseFile() {
+  if (submitting.value) return
   // #ifdef H5
   uni.chooseFile({
     count: 1,
@@ -220,6 +230,7 @@ function chooseFile() {
     success(res) {
       const file = res?.tempFiles?.[0]
       if (!file) return
+      resetConsent()
       selectedFile.value = {
         name: file.name || '未命名文件',
         path: file.path || '',
@@ -241,6 +252,7 @@ function chooseFile() {
     success(res) {
       const file = res?.tempFiles?.[0]
       if (!file) return
+      resetConsent()
       selectedFile.value = {
         name: file.name,
         path: file.path,
@@ -256,6 +268,8 @@ function chooseFile() {
 }
 
 function removeFile() {
+  if (submitting.value) return
+  resetConsent()
   selectedFile.value = null
 }
 
@@ -303,7 +317,7 @@ function onPasswordInput(e) {
 }
 
 async function submit() {
-  if (!selectedFile.value || submitting.value) return
+  if (!ready.value || !selectedFile.value || submitting.value) return
   if (!isAuthenticated()) {
     promptPhoneLoginForAction({
       action: AUTH_ACTIONS.UPLOAD_CREATE,
@@ -319,16 +333,19 @@ async function submit() {
   submitting.value = true
   let uploadHintVisible = false
   let meetingId = ''
+  let uploaded = false
 
   try {
     // 后台预热离线模型，不阻塞上传与跳转：FunASR/总结服务首次启动可能耗时较久，
     // 若在此 await 会卡住「解析中」并导致后续上传接口迟迟无法调用。
-    ensureOffline().catch(() => {})
+    const recognition = recognitionPayload(choice.value)
+    if (recognition.recognitionEngine === 'local') ensureOffline().catch(() => {})
 
     const meetingRes = await createMeeting({
+      ...recognition,
       title: selectedFile.value.name.replace(/\.[^/.]+$/, ''),
       sourceType: 'UPLOAD',
-      taskType: taskType.value === 'dialect' ? 'DIALECT' : 'REALTIME_SUMMARY',
+      taskType: recognition.recognitionEngine === 'local' && taskType.value === 'dialect' ? 'DIALECT' : 'REALTIME_SUMMARY',
       summaryTemplateId: selectedTemplateId.value || undefined,
       isEncrypted: encrypted.value,
       password: encrypted.value ? password.value : undefined,
@@ -353,6 +370,7 @@ async function submit() {
 
     try {
       await uploadAudio(meetingId, uploadPath, undefined, selectedFile.value.name)
+      uploaded = true
     } finally {
       // #ifndef H5
       if (cleanupPath) {
@@ -374,7 +392,7 @@ async function submit() {
       uni.hideLoading()
       uploadHintVisible = false
     }
-    if (meetingId) {
+    if (meetingId && !uploaded) {
       try {
         await updateMeeting(meetingId, {
           status: 'FAILED',
@@ -385,6 +403,7 @@ async function submit() {
     }
     uni.showToast({ title: err.message || '解析失败，请重试', icon: 'none' })
   } finally {
+    resetConsent()
     submitting.value = false
   }
 }

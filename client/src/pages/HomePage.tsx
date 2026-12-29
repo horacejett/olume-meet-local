@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Dialog } from '@headlessui/react'
+import { useRecognition } from '../hooks/useRecognition'
+import RecognitionSettings from '../components/RecognitionSettings'
 import { Link, useNavigate } from 'react-router-dom'
 import { meetingApi, type ModelHealthPayload } from '../services/api'
 import SummaryTemplateSelector from '../components/SummaryTemplateSelector'
@@ -9,20 +12,19 @@ const MEETING_IN_PROGRESS_MESSAGE = '当前已有会议进行中，请等待会�
 export default function HomePage() {
   const navigate = useNavigate()
   const [showMeetingModal, setShowMeetingModal] = useState(false)
+  const recognition = useRecognition('recording', showMeetingModal)
   const [meetingTitle, setMeetingTitle] = useState(() => buildDefaultMeetingTitle())
   const [meetingNote, setMeetingNote] = useState('')
   const [encrypted, setEncrypted] = useState(false)
   const [meetingPassword, setMeetingPassword] = useState('')
   const [entryMethod, setEntryMethod] = useState('WebRTC 会议室')
-  const [taskType, setTaskType] = useState('实时记录与总结')
+  const [taskType, setTaskType] = useState('转写并生成纪要')
   const [selectedSummaryTemplateId, setSelectedSummaryTemplateId] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
-  const [toast, setToast] = useState('')
   const [modelHealth, setModelHealth] = useState<ModelHealthPayload | null>(null)
   const [healthLoading, setHealthLoading] = useState(false)
   const [healthError, setHealthError] = useState('')
-  const toastTimerRef = useRef<number | null>(null)
   const displayName = useMemo(() => {
     try {
       const raw = localStorage.getItem('user')
@@ -35,13 +37,7 @@ export default function HomePage() {
   }, [])
 
   const entryOptions = useMemo(() => ['WebRTC 会议室', '本地麦克风', '外接音频设备'], [])
-  const taskOptions = useMemo(() => ['实时记录与总结', '仅记录', '商务洽谈'], [])
-
-  const showToast = useCallback((message: string) => {
-    setToast(message)
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = window.setTimeout(() => setToast(''), 3000)
-  }, [])
+  const taskOptions = useMemo(() => ['转写并生成纪要', '仅生成逐字稿', '商务洽谈'], [])
 
   async function refreshModelHealth() {
     setHealthLoading(true)
@@ -66,7 +62,6 @@ export default function HomePage() {
     }, 30000)
     return () => {
       window.clearInterval(timer)
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
     }
   }, [])
 
@@ -76,7 +71,7 @@ export default function HomePage() {
       <div className="bg-orb w-[560px] h-[560px] bg-cyan-200 bottom-[-150px] left-[-150px]" style={{ opacity: 0.5 }} />
 
       <nav className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/60">
-        <div className="relative px-8 h-16 flex items-center justify-between">
+        <div className="relative px-4 sm:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center space-x-3">
             <div className="w-9 h-9 bg-primary rounded-lg flex items-center justify-center shadow-md shadow-primary/20">
               <span className="material-symbols-outlined text-white text-xl">auto_awesome</span>
@@ -87,10 +82,11 @@ export default function HomePage() {
             <Link className="nav-item-active" to="/">首页</Link>
             <Link className="text-slate-500 hover:text-primary transition-colors" to="/meetings">我的会议</Link>
           </div>
-          <div className="flex items-center">
+          <Link className="md:hidden text-sm font-semibold text-primary py-3" to="/meetings">我的会议</Link>
+          <div className="hidden md:flex items-center">
             <div className="flex items-center space-x-4">
               <div className="text-right">
-                <p className="text-sm font-semibold text-slate-800">{displayName}</p>
+                <p className="text-sm font-semibold text-slate-800 truncate max-w-32">{displayName}</p>
                 <p className="text-[11px] text-slate-400">系统管理员</p>
               </div>
               <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center border border-slate-200 shadow-sm overflow-hidden">
@@ -104,7 +100,7 @@ export default function HomePage() {
       <main className="max-w-7xl mx-auto px-6 py-4">
         <header className="mb-5">
           <h2 className="text-2xl font-bold text-slate-900 mb-2 tracking-tight">欢迎使用</h2>
-          <p className="text-slate-500 text-sm">基于离线AI处理技术，全面保障政企会议数据资产安全</p>
+          <p className="text-slate-500 text-sm">录制新会议，或导入已有的音视频。</p>
         </header>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -112,6 +108,7 @@ export default function HomePage() {
               type="button"
               onClick={() => {
                 setMeetingTitle(buildDefaultMeetingTitle())
+                setSubmitError('')
                 setShowMeetingModal(true)
               }}
               className="function-card-gradient-1 group p-6 rounded-2xl shadow-xl shadow-primary/10 hover:shadow-2xl hover:shadow-primary/20 transition-all duration-500 cursor-pointer flex flex-col border border-white/10 text-left"
@@ -120,12 +117,12 @@ export default function HomePage() {
                 <div className="w-10 h-10 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center transition-transform group-hover:scale-105 duration-500">
                   <span className="material-symbols-outlined text-white text-2xl">mic</span>
                 </div>
-                <span className="text-[11px] px-3 py-1 bg-white/20 text-white rounded-full font-bold uppercase tracking-wider backdrop-blur-md">实时模式</span>
+                <span className="text-[11px] px-3 py-1 bg-white/20 text-white rounded-full font-bold uppercase tracking-wider backdrop-blur-md">会议录音</span>
               </div>
               <div className="flex-grow">
-                <h3 className="text-2xl font-bold text-white mb-4">开启实时会议记录</h3>
+                <h3 className="text-2xl font-bold text-white mb-4">开启会议记录</h3>
                 <p className="text-blue-50 leading-relaxed mb-8 text-base">
-                  会议进行中自动转写，支持声纹识别区分发言人。AI 实时提炼核心议题，实现边说边记。
+                  保留会议录音，随时标记重点。选择会后转写，或在服务开启时查看实时转写。
                 </p>
                 <div className="flex flex-wrap gap-3 mb-12">
                   <span className="flex items-center px-4 py-1.5 bg-white/10 backdrop-blur-sm rounded-lg text-xs font-medium text-white border border-white/10">
@@ -134,7 +131,7 @@ export default function HomePage() {
                   </span>
                   <span className="flex items-center px-4 py-1.5 bg-white/10 backdrop-blur-sm rounded-lg text-xs font-medium text-white border border-white/10">
                     <span className="material-symbols-outlined text-sm mr-1.5">bolt</span>
-                    低延迟转写
+                    会后转写
                   </span>
                 </div>
               </div>
@@ -158,7 +155,7 @@ export default function HomePage() {
               <div className="flex-grow">
                 <h3 className="text-base font-bold text-slate-900 mb-2">导入本地音视频</h3>
                 <p className="text-slate-600 leading-relaxed mb-4 text-sm">
-                  一键上传存量录音或视频文件，由离线引擎自动进行语音转写及会议精要提取，安全高效。
+                  上传已有录音或视频，选择转写引擎，自动整理逐字稿和会议纪要。
                 </p>
                 <div className="flex flex-wrap gap-2 mb-5">
                   <span className="flex items-center px-4 py-1.5 bg-white rounded-lg text-xs font-medium text-slate-700 border border-blue-200/50 shadow-sm">
@@ -191,61 +188,45 @@ export default function HomePage() {
                   : `最后更新：${
                       modelHealth?.updatedAt
                         ? new Date(modelHealth.updatedAt).toLocaleString('zh-CN', { hour12: false })
-                        : '2024-03-20 09:45'
+                        : '暂无数据'
                     }`}
               </div>
             </div>
             {healthError && <p className="mb-4 text-xs text-rose-500">{healthError}</p>}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-              <div className="p-6 bg-white rounded-2xl border border-slate-100 shadow-sm flex items-center space-x-5">
-                <div className="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center">
-                  <span className="material-symbols-outlined text-primary text-2xl">dns</span>
-                </div>
-                <div>
-                  <p className="text-xs text-slate-400 font-medium mb-1">离线模型状态</p>
-                  <div className="flex items-center space-x-2">
-                    <p className="text-base font-bold text-slate-800">本地运行中</p>
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              {[
+                ['realtime_asr', '实时转写', 'record_voice_over'],
+                ['offline_asr', '本地会后转写', 'audio_file'],
+                ['summary', '本地会议纪要', 'description'],
+              ].map(([key, label, icon]) => {
+                const item = modelHealth?.items.find(row => row.name === key)
+                return (
+                  <div key={key} className="p-6 bg-white rounded-2xl border border-slate-100 shadow-sm flex items-center gap-5">
+                    <div className="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center">
+                      <span className="material-symbols-outlined text-primary text-2xl">{icon}</span>
+                    </div>
+                    <div>
+                      <p className="text-xs text-slate-500 font-medium mb-1">{label}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-base font-bold text-slate-800">{!item ? '暂无数据' : item.status === 'disabled' ? '已关闭' : item.ok ? '可用' : '暂不可用'}</p>
+                        <span className={`w-2 h-2 rounded-full ${!item || item.status === 'disabled' ? 'bg-slate-300' : item.ok ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-              <div className="p-6 bg-white rounded-2xl border border-slate-100 shadow-sm flex items-center space-x-5">
-                <div className="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center">
-                  <span className="material-symbols-outlined text-primary text-2xl">shield</span>
-                </div>
-                <div>
-                  <p className="text-xs text-slate-400 font-medium mb-1">数据安全审计</p>
-                  <div className="flex items-center space-x-2">
-                    <p className="text-base font-bold text-slate-800">加密保护中</p>
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  </div>
-                </div>
-              </div>
-              <div className="p-6 bg-white rounded-2xl border border-slate-100 shadow-sm flex items-center space-x-5">
-                <div className="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center">
-                  <span className="material-symbols-outlined text-primary text-2xl">memory</span>
-                </div>
-                <div>
-                  <p className="text-xs text-slate-400 font-medium mb-1">计算资源负载</p>
-                  <div className="flex items-center space-x-2">
-                    <p className="text-base font-bold text-slate-800">负载正常 (12%)</p>
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  </div>
-                </div>
-              </div>
+                )
+              })}
             </div>
         </section>
       </main>
 
       {showMeetingModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center modal-overlay p-6">
-          <button type="button" className="absolute inset-0" aria-label="关闭" onClick={() => setShowMeetingModal(false)} />
-          <div
+        <Dialog open onClose={() => { if (!submitting) setShowMeetingModal(false) }} className="fixed inset-0 z-[90] flex items-center justify-center modal-overlay p-3 md:p-6">
+          <Dialog.Panel
             className="relative bg-[#F1F3F5] w-full max-w-[1280px] max-h-[calc(100vh-48px)] rounded-3xl shadow-2xl overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-10 pb-6 overflow-y-auto">
-              <h3 className="text-2xl font-bold text-slate-900 mb-8">新建会议</h3>
+            <div className="p-4 sm:p-7 pb-5 overflow-y-auto">
+              <Dialog.Title className="text-xl font-bold text-slate-900 mb-5">新建会议</Dialog.Title>
               <SummaryTemplateSelector
                 value={selectedSummaryTemplateId}
                 onChange={setSelectedSummaryTemplateId}
@@ -254,6 +235,7 @@ export default function HomePage() {
                 <div className="space-y-2">
                   <label className="block text-sm font-medium text-slate-600">会议名称</label>
                   <input
+                    aria-label="会议名称"
                     value={meetingTitle}
                     onChange={(e) => setMeetingTitle(e.target.value)}
                     className="w-full h-12 px-4 rounded-xl border-none bg-white text-slate-800 placeholder-slate-400 focus:ring-2 focus:ring-primary/20 shadow-sm"
@@ -261,11 +243,13 @@ export default function HomePage() {
                     type="text"
                   />
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <RecognitionSettings settings={recognition} disabled={submitting} />
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <label className="block text-sm font-medium text-slate-600">会议接入方式</label>
                     <div className="relative">
                       <select
+                        aria-label="会议接入方式"
                         value={entryMethod}
                         onChange={(e) => setEntryMethod(e.target.value)}
                         className="w-full h-12 pl-4 pr-10 rounded-xl border-none bg-white text-slate-800 appearance-none focus:ring-2 focus:ring-primary/20 shadow-sm"
@@ -281,6 +265,7 @@ export default function HomePage() {
                     <label className="block text-sm font-medium text-slate-600">任务类型</label>
                     <div className="relative">
                       <select
+                        aria-label="任务类型"
                         value={taskType}
                         onChange={(e) => setTaskType(e.target.value)}
                         className="w-full h-12 pl-4 pr-10 rounded-xl border-none bg-white text-slate-800 appearance-none focus:ring-2 focus:ring-primary/20 shadow-sm"
@@ -296,11 +281,12 @@ export default function HomePage() {
                 <div className="space-y-2">
                   <label className="block text-sm font-medium text-slate-600">会议内容备注（可选）</label>
                   <textarea
+                    aria-label="会议内容备注"
                     value={meetingNote}
                     onChange={(e) => setMeetingNote(e.target.value)}
                     className="w-full p-4 rounded-xl border-none bg-white text-slate-800 placeholder-slate-400 focus:ring-2 focus:ring-primary/20 shadow-sm resize-none"
                     placeholder="重点关注预算风险与排期冲突"
-                    rows={4}
+                    rows={2}
                   />
                 </div>
                   </>
@@ -316,6 +302,7 @@ export default function HomePage() {
                     <label className="relative inline-flex items-center cursor-pointer">
                       <input
                         type="checkbox"
+                        aria-label="访问加密保护"
                         checked={encrypted}
                         onChange={(e) => {
                           const checked = e.target.checked
@@ -324,7 +311,7 @@ export default function HomePage() {
                         }}
                         className="sr-only peer"
                       />
-                      <div className="relative w-11 h-6 bg-slate-200 rounded-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary peer-checked:after:translate-x-full peer-checked:after:border-white shadow-inner" />
+                      <div className="relative w-11 h-6 bg-slate-200 rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary peer-checked:after:translate-x-full peer-checked:after:border-white shadow-inner" />
                     </label>
                   </div>
                   {encrypted && (
@@ -346,18 +333,21 @@ export default function HomePage() {
                 )}
               />
             </div>
-            <div className="p-8 pt-2 flex justify-end space-x-4">
+            <div className="p-4 sm:px-7 flex justify-end gap-3 border-t border-slate-200">
               <button
                 type="button"
                 className="px-8 py-3 bg-white text-slate-600 rounded-xl font-medium border border-slate-200 hover:bg-slate-50 transition-colors"
+                disabled={submitting}
                 onClick={() => setShowMeetingModal(false)}
               >
                 取消
               </button>
               <button
                 type="button"
-                className="px-8 py-3 bg-primary text-white rounded-xl font-bold shadow-lg shadow-primary/20 hover:bg-primary-dark transition-all"
+                className="px-6 py-3 bg-primary text-white rounded-xl font-bold shadow-lg shadow-primary/20 hover:bg-primary-dark transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={submitting || !meetingTitle.trim() || !recognition.payload}
                 onClick={async () => {
+                  if (!recognition.payload || submitting) return
                   setSubmitError('')
                   setSubmitting(true)
                   try {
@@ -367,12 +357,13 @@ export default function HomePage() {
                       外接音频设备: 'bridge',
                     }
                     const mapTaskType: Record<string, string> = {
-                      '实时记录与总结': 'REALTIME_SUMMARY',
-                      仅记录: 'TRANSCRIPT_ONLY',
+                      '转写并生成纪要': 'REALTIME_SUMMARY',
+                      仅生成逐字稿: 'TRANSCRIPT_ONLY',
                       商务洽谈: 'BUSINESS',
                     }
                     const meeting = await meetingApi.create({
-                      title: meetingTitle,
+                      ...recognition.payload,
+                      title: meetingTitle.trim(),
                       note: meetingNote,
                       status: 'CREATED',
                       sourceType: 'REALTIME',
@@ -387,8 +378,7 @@ export default function HomePage() {
                   } catch (err: unknown) {
                     const apiError = (err as { response?: { status?: number; data?: { code?: string; error?: string } } })?.response
                     if (apiError?.status === 409 || apiError?.data?.code === 'MEETING_IN_PROGRESS') {
-                      setSubmitError('')
-                      showToast(MEETING_IN_PROGRESS_MESSAGE)
+                      setSubmitError(MEETING_IN_PROGRESS_MESSAGE)
                     } else {
                       const message = apiError?.data?.error || '创建会议失败'
                       setSubmitError(message)
@@ -398,20 +388,12 @@ export default function HomePage() {
                   }
                 }}
               >
-                {submitting ? '创建中...' : '开始实时记录'}
+                {submitting ? '创建中…' : '开始录音'}
               </button>
             </div>
-            {submitError && <p className="px-8 pb-4 text-xs text-rose-500">{submitError}</p>}
-          </div>
-        </div>
-      )}
-      {toast && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[80]">
-          <div className="glass-panel rounded-xl px-4 py-2.5 text-[13px] font-medium text-slate-700 shadow-lg flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary text-base">info</span>
-            {toast}
-          </div>
-        </div>
+            {submitError && <p role="alert" className="px-8 pb-4 text-sm text-rose-700">{submitError}</p>}
+          </Dialog.Panel>
+        </Dialog>
       )}
     </div>
   )

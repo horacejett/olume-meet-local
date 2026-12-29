@@ -186,22 +186,42 @@ def _probe_funasr_streaming() -> dict[str, Any]:
     }
 
 
-def get_model_health() -> dict[str, Any]:
-    wav_b64 = _silent_wav_base64()
-    checks = [
-        _probe_funasr_streaming(),
-        _probe_http(
-            name="offline_asr",
-            provider_env="OFFLINE_ASR_PROVIDER",
-            endpoint_env="OFFLINE_ASR_ENDPOINT",
-            payload={"meeting_title": "health-check", "audio_base64": wav_b64, "format": "wav", "language": "zh"},
-        ),
-        _probe_http(
-            name="realtime_speaker",
-            provider_env="REALTIME_SPEAKER_PROVIDER",
-            endpoint_env="REALTIME_DIARIZATION_ENDPOINT",
-            payload={"audio_base64": wav_b64, "sample_rate": 16000, "language": "zh", "window_duration_ms": 300},
-        ),
+def get_model_health(*, engine: str = "local") -> dict[str, Any]:
+    from services.recognition import realtime_allowed
+    from services import volcengine
+
+    checks = []
+    if engine == "volcengine":
+        ready = volcengine.is_ready()
+        checks.append({
+            "name": "offline_asr", "provider": "volcengine", "endpoint": "", "latency_ms": 0,
+            "status": "configured" if ready else "down", "ok": ready,
+            "detail": "仅完成配置检查，尚未验证远端服务" if ready else "火山语音服务未配置",
+        })
+    else:
+        wav_b64 = _silent_wav_base64()
+        checks.append(
+            _probe_http(
+                name="offline_asr",
+                provider_env="OFFLINE_ASR_PROVIDER",
+                endpoint_env="OFFLINE_ASR_ENDPOINT",
+                payload={"meeting_title": "health-check", "audio_base64": wav_b64, "format": "wav", "language": "zh"},
+            )
+        )
+        if realtime_allowed():
+            checks.append(_probe_funasr_streaming())
+            checks.append(_probe_http(
+                name="realtime_speaker",
+                provider_env="REALTIME_SPEAKER_PROVIDER",
+                endpoint_env="REALTIME_DIARIZATION_ENDPOINT",
+                payload={"audio_base64": wav_b64, "sample_rate": 16000, "language": "zh", "window_duration_ms": 300},
+            ))
+        else:
+            checks.append({
+                "name": "realtime_asr", "provider": "funasr", "endpoint": "", "latency_ms": 0,
+                "status": "disabled", "ok": False, "detail": "管理员已关闭实时转写",
+            })
+    checks.append(
         _probe_http(
             name="summary",
             provider_env="SUMMARY_PROVIDER",
@@ -211,8 +231,8 @@ def get_model_health() -> dict[str, Any]:
                 "transcripts": [{"content": "这是健康检查文本", "offset_ms": 0, "start_ms": 0, "end_ms": 1000}],
                 "focusSegments": [],
             },
-        ),
-    ]
+        )
+    )
 
     healthy_count = len([c for c in checks if c["status"] == "healthy"])
     degraded_count = len([c for c in checks if c["status"] == "degraded"])
@@ -222,7 +242,7 @@ def get_model_health() -> dict[str, Any]:
     overall = "healthy"
     if down_count > 0:
         overall = "down"
-    elif degraded_count > 0 or mock_count > 0:
+    elif degraded_count > 0 or mock_count > 0 or engine == "volcengine":
         overall = "degraded"
 
     return {

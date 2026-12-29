@@ -11,7 +11,7 @@
       <text class="title">会议连接已中断</text>
       <text class="subtitle">{{ meetingTitle }}</text>
       <text class="description">
-        请检查本地网络或录音设备连接。你可以恢复当前会议继续录音，也可以直接结束会议并进入纪要页。
+        请检查本地网络或录音设备连接。请先重连设备继续录音，或确认保存当前已录内容。
       </text>
       <view v-if="errorMsg" class="error-box">
         <text class="error-text">{{ errorMsg }}</text>
@@ -20,11 +20,11 @@
         <button class="action-btn action-primary" :disabled="submitting" @tap="resumeCurrent">
           {{ submitting === 'resume' ? '恢复中...' : '继续录音' }}
         </button>
-        <button class="action-btn action-secondary" :disabled="submitting" @tap="finishCurrent">
+        <button v-if="canFinish" class="action-btn action-secondary" :disabled="submitting" @tap="finishCurrent">
           {{ submitting === 'end' ? '结束中...' : '结束会议' }}
         </button>
       </view>
-      <text class="hint-text">系统会持续尝试恢复网络，若无法恢复可直接结束会议。</text>
+      <text class="hint-text">保存录音前，请勿清除小程序本地数据。</text>
     </view>
   </view>
 </template>
@@ -32,7 +32,9 @@
 <script setup>
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { endMeeting, getMeeting, resumeMeeting } from '@/api/meeting'
+import { getMeeting, resumeMeeting } from '@/api/meeting'
+import { recordsWithoutStreaming } from '@/utils/recognition'
+import { readRecording, recordingKey } from '@/utils/recordingRecovery'
 
 const INTERRUPT_ACTION_KEY = 'meeting_interrupt_action'
 
@@ -40,9 +42,11 @@ const meetingId = ref('')
 const meetingTitle = ref('当前会议')
 const errorMsg = ref('')
 const submitting = ref('')
+const canFinish = ref(false)
 
 onLoad(async (options) => {
   meetingId.value = options.id || ''
+  canFinish.value = openedFromRecordingPage()
   if (options.title) {
     meetingTitle.value = decodeURIComponent(options.title)
     return
@@ -77,7 +81,10 @@ async function resumeCurrent() {
     return
   }
   try {
-    await resumeMeeting(meetingId.value)
+    const detail = await getMeeting(meetingId.value)
+    if (!recordsWithoutStreaming(detail) && !readRecording(recordingKey(meetingId.value))) {
+      await resumeMeeting(meetingId.value)
+    }
     uni.redirectTo({ url: `/pages/meeting/recording?id=${encodeURIComponent(meetingId.value)}` })
   } catch (e) {
     errorMsg.value = e.message || '恢复失败，请重试'
@@ -96,14 +103,8 @@ async function finishCurrent() {
     submitting.value = ''
     return
   }
-  try {
-    await endMeeting(meetingId.value)
-    uni.redirectTo({ url: `/pages/meeting/detail?id=${encodeURIComponent(meetingId.value)}` })
-  } catch (e) {
-    errorMsg.value = e.message || '结束会议失败'
-  } finally {
-    submitting.value = ''
-  }
+  submitting.value = ''
+  canFinish.value = false
 }
 </script>
 

@@ -2,7 +2,7 @@
 import logging
 import os
 import sys
-from flask import Flask, jsonify, send_from_directory
+from flask import Flask, abort, jsonify, request, send_from_directory
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from sqlalchemy import inspect, text
@@ -47,6 +47,7 @@ def create_app(config_name=None):
     # 注册扩展
     from extensions import db, sock
     db.init_app(app)
+    import routes.realtime_ws  # noqa: F401  register before binding the reusable socket blueprint
     sock.init_app(app)
     
     # 上传目录
@@ -107,14 +108,25 @@ def create_app(config_name=None):
             }), 503
     @app.route('/uploads/<path:filename>')
     def serve_upload(filename):
+        from services.meeting_media import valid_playback_token
+
+        # Signed path is bound to one meeting and filename, even for byte-range playback.
+        if os.path.normpath(filename).startswith("meetings/"):
+            if not valid_playback_token(filename, request.args.get("play", "")):
+                abort(404)
+            response = send_from_directory(app.config["UPLOAD_DIR"], filename)
+            response.headers["Cache-Control"] = "private, no-store"
+            return response
         return send_from_directory(app.config['UPLOAD_DIR'], filename)
+
+    from services import volcengine
+    volcengine.register_routes(app)
 
     # 注册蓝图
     from routes.auth import auth_bp
     from routes.meetings import meetings_bp
     from routes.models import models_bp
     from routes.summary_templates import summary_templates_bp
-    import routes.realtime_ws  # noqa: F401
     app.register_blueprint(auth_bp, url_prefix='/api/auth')
     app.register_blueprint(meetings_bp, url_prefix='/api/meetings')
     app.register_blueprint(models_bp, url_prefix='/api/models')
@@ -167,6 +179,7 @@ def _archive_ended_realtime_paused_meetings(db):
             Meeting.query
             .filter(Meeting.source_type == 'REALTIME')
             .filter(Meeting.status == 'PAUSED')
+            .filter(db.or_(Meeting.error_code.is_(None), Meeting.error_code != 'AUDIO_UPLOAD_INCOMPLETE'))
             .filter(
                 (Meeting.ended_at.isnot(None)) |
                 ((Meeting.ended_at.is_(None)) & (Meeting.updated_at < stale_before))
@@ -223,7 +236,7 @@ def _recover_stale_meeting_jobs(db):
         from services.meeting_recovery import (
             mark_meeting_audio_incomplete,
             recover_incomplete_upload_meetings,
-            recover_orphaned_inflight_meetings,
+            recover_orphaned_inflight_meetings, recover_stale_recordings,
         )
         from utils.timezone import now_china
 
@@ -231,6 +244,7 @@ def _recover_stale_meeting_jobs(db):
         recover_incomplete_upload_meetings(grace_sec=0)
         # 排队/转写中任务在重启后内存队列已丢失，立即进异常态，绝不继续阻塞新建。
         recover_orphaned_inflight_meetings()
+        recover_stale_recordings()
 
         try:
             stale_window_sec = float(os.getenv("STALE_MEETING_JOB_WINDOW_SEC") or "3600")
@@ -300,6 +314,26 @@ def _ensure_legacy_columns(db):
         return col in cols
 
     alter_sqls = []
+    for table, columns in {
+        "meetings": {
+            "recognition_engine": "VARCHAR(16) DEFAULT 'local'",
+            "realtime_transcription": "BOOLEAN",
+            "recording_heartbeat": "DATETIME",
+            "recording_digest": "VARCHAR(64)",
+            "cloud_app_id": "VARCHAR(128)",
+            "cloud_request_id": "VARCHAR(64)",
+        },
+        "speaker_profiles": {
+            "cloud_speak_id": "VARCHAR(128)",
+            "cloud_app_id": "VARCHAR(128)",
+            "cloud_alias": "VARCHAR(64)",
+        },
+    }.items():
+        if inspector.has_table(table):
+            for column, sql_type in columns.items():
+                if not _has_col(table, column):
+                    alter_sqls.append(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
+
     if inspector.has_table('users'):
         if not _has_col('users', 'display_name'):
             alter_sqls.append("ALTER TABLE users ADD COLUMN display_name VARCHAR(64)")
@@ -445,6 +479,7 @@ def _sqlite_rebuild_transcript_segments_with_autoincrement(engine) -> None:
                 source_chunk_key INTEGER,
                 is_highlight BOOLEAN NOT NULL DEFAULT 0,
                 qwen_refined BOOLEAN NOT NULL DEFAULT 0,
+                source VARCHAR(32),
                 created_at DATETIME NOT NULL,
                 FOREIGN KEY (meeting_id) REFERENCES meetings(id)
             )
@@ -460,10 +495,10 @@ def _sqlite_rebuild_transcript_segments_with_autoincrement(engine) -> None:
             INSERT INTO transcript_segments
                 (id, meeting_id, speaker, role, content, timestamp_label,
                  offset_ms, start_ms, end_ms, speaker_id, source_chunk_key,
-                 is_highlight, qwen_refined, created_at)
+                 is_highlight, qwen_refined, source, created_at)
             SELECT id, meeting_id, speaker, role, content, timestamp_label,
                    offset_ms, start_ms, end_ms, speaker_id, source_chunk_key,
-                   is_highlight, {qwen_select}, created_at
+                   is_highlight, {qwen_select}, source, created_at
             FROM transcript_segments_legacy
             """
         ))

@@ -4,7 +4,7 @@
 
 @layer base {
   body {
-    font-family: Arimo, "Noto Sans SC", sans-serif;
+    font-family: Arimo, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     color: #475569;
@@ -630,7 +630,8 @@
   border-radius: 16px;
 }
 
-.group:hover .card-hover-overlay {
+.group:hover .card-hover-overlay,
+.group:focus-within .card-hover-overlay {
   opacity: 1;
 }
 
@@ -1255,4 +1256,30 @@
 
 .realtime-page .focus-boundary-badge {
   border-radius: 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* On touch screens the recording recovery action cannot depend on hover. */
+@media (hover: none), (max-width: 639px) {
+  .glass-meeting-card { height: 280px; }
+  .glass-meeting-card:hover { transform: none; }
+  .glass-meeting-card .card-hover-overlay {
+    position: static;
+    display: block;
+    opacity: 1;
+    padding: 6px 0 0;
+    background: none;
+    backdrop-filter: none;
+  }
+  .card-hover-summary { display: none; }
+  .card-hover-actions { flex-direction: row; }
+  .card-hover-action { flex: 1; height: 44px; }
 }

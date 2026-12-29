@@ -6,6 +6,14 @@
 
 **本机启动请用下方分进程命令。** 上游未提交 `start.sh` 和 `start-apph5.sh`。`start-models.sh` 和 `start-app.sh` 都依赖缺失的 `start.sh`，原部署文档和 `AGENTS.md` 中相应的一键命令暂不可用。
 
+## 录音与转写
+
+新安装按 [配置示例](server/.env.example) 默认会中只录音，支持标记重点，结束后自动转写。网页、小程序和手动 Folio 同步可选择本地或火山引擎。火山默认关闭，启用后也须确认外发。纪要、纠错和问答沿用本地 Qwen3.5-4B。
+
+- [阶段 1–3 交付与新机联调清单](docs/本地语音联调.md)覆盖推荐配置、已验证范围和故障恢复。
+- [语音预检](docs/语音预检.md)可离线核对配置，再用新机器上的量化 Qwen ASR 验证。
+- [火山配置](docs/volcengine.md)说明账号授权、私有音频中转、云声纹和清理。
+
 ## 项目结构
 
 ```
@@ -71,19 +79,19 @@ npm --prefix client run dev -- --host 127.0.0.1 --port 5173 --strictPort
 
 ### 本地模型
 
-实时转录、离线识别和纪要生成需要另行准备模型环境和权重。按[部署文档](docs/DEPLOYMENT_GUIDE_FULL.md)核对 GPU、模型依赖、缓存和参数。示例配置启用了离线混合模式，需同时启动 Qwen3-ASR。
+实时转录、离线识别和纪要生成需要另行准备模型环境和权重。按[部署文档](docs/DEPLOYMENT_GUIDE_FULL.md)核对 GPU、模型依赖、缓存和参数。示例配置启用了离线混合模式。请独立管理量化 Qwen ASR，确认转写接口与实际服务模型名。使用火山会后转写时，无需本地语音模型。
 
-在 `server/` 下使用各自的模型环境运行以下入口。启动前向各进程传入所需环境变量，尤其是缓存路径与设备配置。模型进程不会自动继承 Flask 加载的 `.env`。
+在 `server/` 下使用各自的模型环境运行以下入口。启动前向各进程传入所需环境变量，尤其是缓存路径与设备配置。手工启动的模型进程需单独传入配置。后端按需拉起的子进程会继承服务端环境。
 
 | 服务 | 入口 | 端口 |
 |---|---|---|
 | FunASR | `FUNASR_HOST=127.0.0.1 python -m model_services.funasr_server` | 10095 |
 | Qwen3.5 纪要 | `SUMMARY_SERVER_HOST=127.0.0.1 python -m model_services.summary_server` | 8001 |
-| Qwen3-ASR 混合精转 | `qwen-asr-serve Qwen/Qwen3-ASR-1.7B --host 127.0.0.1 --port 8000` | 8000 |
+| Qwen3-ASR 混合精转 | 独立启动量化服务，配置 `QWEN_ASR_ENDPOINT_FOR_OFFLINE` | 按服务配置 |
 
 ### 小程序与设备
 
-将 `client_mobile/.env.example` 复制为 `client_mobile/.env.development`，为真机或打包环境指定设备可访问的 `VITE_API_BASE` 和授权地址。未配置时移动端会使用上游的外部地址。微信签名登录使用的 `BOX_UUID` 需与授权服务一致。Folio 示例通过微信开发者工具构建 npm 依赖，设备密钥由运行时配置 `folio.protocolAesKey` 提供。
+将 `client_mobile/.env.example` 复制为 `client_mobile/.env.development`，为真机或打包环境指定设备可访问的 `VITE_API_BASE` 和授权地址。未配置会议服务地址时，HTTP 与 WebSocket 默认使用 127.0.0.1:9527。真机需要可达的盒子地址，微信登录返回的 boxUrl 仍优先。微信签名登录使用的 `BOX_UUID` 需与授权服务一致。Folio 示例通过微信开发者工具构建 npm 依赖，设备密钥由运行时配置 `folio.protocolAesKey` 提供。
 
 ### B端管理后台
 
@@ -132,16 +140,18 @@ npm --prefix client run dev -- --host 127.0.0.1 --port 5173 --strictPort
 
 ## 导入时的验证结果
 
-网页构建成功，网页端 10 项、小程序端 21 项测试通过。使用临时 SQLite 库实测了前端代理、注册、登录、创建和查询会议。未运行 GPU 模型、真机录音或管理后台。
+以下保留初次导入记录。阶段 1–3 已修复表中五项失败，最新验证见[联调清单](docs/本地语音联调.md)。
 
-在仓库根目录运行以下命令复测。后端测试会清空测试表，使用下方命令预先加载内存数据库配置，避免测试用例共用已被删除的临时库。
+导入时网页构建成功，网页端 10 项、小程序端 21 项测试通过。使用临时 SQLite 库实测了前端代理、注册、登录、创建和查询会议。未运行 GPU 模型、真机录音或管理后台。
+
+在仓库根目录运行以下命令复测。后端用 pytest 加载 tests/conftest.py，固定使用内存数据库和临时上传目录。
 
 ```bash
 npm --prefix client test
 npm --prefix client run build
 node --test client_mobile/tests/*.test.mjs
 server/venv/bin/python -m pip install pytest
-(cd server && SQLITE_DB_PATH=:memory: venv/bin/python -c 'import config, pytest; assert config.Config.SQLALCHEMY_DATABASE_URI == "sqlite:///:memory:"; raise SystemExit(pytest.main(["-q", "tests"]))')
+(cd server && venv/bin/python -m pytest -q tests)
 ```
 
 后端导入基线为 239 项通过、5 项失败。另有 1 项离线性能测试缺少测试音频而跳过，可用 `PERF_TEST_AUDIO` 指向自备测试音频。

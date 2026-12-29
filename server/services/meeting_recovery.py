@@ -15,7 +15,7 @@ AUDIO_UPLOAD_INCOMPLETE_MESSAGE = "音频未完整上传"
 QUEUE_ORPHANED_CODE = "MEETING_QUEUE_ORPHANED"
 QUEUE_ORPHANED_MESSAGE = (
     "处理队列已中断（服务重启、上游超时或 ASR 不可用），会议已进入异常状态。"
-    "请删除后重新发起，或在详情页重试。"
+    "请在详情页重试。如录音尚未上传，请在原设备补传。"
 )
 
 _logger = logging.getLogger(__name__)
@@ -77,6 +77,24 @@ def recover_incomplete_upload_meetings(*, grace_sec: float | None = None) -> int
     return marked
 
 
+RECORDING_TTL_SEC = 180
+
+
+def recover_stale_recordings() -> int:
+    """Disconnected captures can still be uploaded. Do not fabricate a transcript."""
+    cutoff = now_china() - timedelta(seconds=RECORDING_TTL_SEC)
+    count = Meeting.query.filter(
+        Meeting.source_type == "REALTIME", Meeting.status == "RECORDING",
+        Meeting.ended_at.is_(None), Meeting.recording_digest.is_(None),
+        db.or_(Meeting.recording_heartbeat.is_(None), Meeting.recording_heartbeat < cutoff),
+    ).update({
+        Meeting.status: "PAUSED", Meeting.error_code: AUDIO_UPLOAD_INCOMPLETE_CODE,
+        Meeting.error_message: "录音连接已中断，请在原设备恢复或补传录音",
+    }, synchronize_session="fetch")
+    db.session.commit()
+    return count
+
+
 def recover_orphaned_inflight_meetings() -> int:
     """把重启后遗留的排队/转写中会议打成失败，避免继续占用调度槽位。
 
@@ -85,15 +103,24 @@ def recover_orphaned_inflight_meetings() -> int:
     """
     rows = (
         Meeting.query
-        .filter(Meeting.status.in_(("QUEUED", "PROCESSING", "TRANSCRIBING")))
+        .filter(db.or_(
+            Meeting.status.in_(("QUEUED", "PROCESSING", "TRANSCRIBING")),
+            Meeting.refine_status.in_(("PENDING", "RUNNING")),
+            Meeting.summary_status == "GENERATING",
+        ))
         .all()
     )
     marked = 0
     for meeting in rows:
-        meeting.status = "FAILED"
-        meeting.error_code = QUEUE_ORPHANED_CODE
-        meeting.error_message = QUEUE_ORPHANED_MESSAGE
-        meeting.processing_progress = 0
+        if meeting.status in ("QUEUED", "PROCESSING", "TRANSCRIBING"):
+            meeting.status = "FAILED"
+            meeting.processing_progress = 0
+        if meeting.status == "COMPLETED" and meeting.summary_status == "GENERATING":
+            meeting.error_code = "SUMMARY_STALE"
+            meeting.error_message = "纪要生成中断，逐字稿已保留，请重新生成纪要。"
+        else:
+            meeting.error_code = QUEUE_ORPHANED_CODE
+            meeting.error_message = QUEUE_ORPHANED_MESSAGE
         if (meeting.summary_status or "").upper() == "GENERATING":
             meeting.summary_status = "FAILED"
         if (meeting.refine_status or "").upper() in {"PENDING", "RUNNING"}:

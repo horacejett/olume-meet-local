@@ -130,7 +130,8 @@ import {
   parseFolioRecordTime,
 } from '@/utils/folioFileIdentity'
 import folioOfflineStore, { FolioRecordStatus } from '@/utils/folioOfflineStore'
-import { createMeeting, ensureOffline, startProcessing, updateMeeting, uploadAudio } from '@/api/meeting'
+import { confirmCloudRecognition, recognitionDefaults, recognitionPayload } from '@/utils/recognition'
+import { getRecognitionOptions, createMeeting, ensureOffline, startProcessing, updateMeeting, uploadAudio } from '@/api/meeting'
 
 function getFileSystemManager() {
   if (typeof wx !== 'undefined' && typeof wx.getFileSystemManager === 'function') {
@@ -434,6 +435,26 @@ export default {
       return { filePath, audioConfig }
     },
 
+    async chooseRecognition() {
+      const options = await getRecognitionOptions().catch(() => ({}))
+      const choice = { ...recognitionDefaults(options), recognitionEngine: 'local' }
+      if (choice.volcengineAvailable) {
+        const engine = await new Promise((resolve) => uni.showActionSheet({
+          itemList: ['本地转写', '火山引擎转写'],
+          success: (res) => resolve(res.tapIndex),
+          fail: () => resolve(null),
+        }))
+        if (engine === null) return null
+        if (engine === 1) {
+          const agreed = await confirmCloudRecognition()
+          if (!agreed) return null
+          choice.recognitionEngine = 'volcengine'
+          choice.cloudConsent = true
+        }
+      }
+      return recognitionPayload(choice)
+    },
+
     async startSync(item) {
       if (!this.bleState.connected) {
         uni.showToast({ title: '请先连接蓝牙录音卡', icon: 'none' })
@@ -457,6 +478,9 @@ export default {
         if (!confirmed) return
         if (this.syncingTask) return
       }
+      const recognition = await this.chooseRecognition()
+      if (!recognition || this.syncingTask || !this.bleState.connected) return
+      let uploaded = false
       this.cancelRequested = false
       this.abortSignal = { aborted: false }
       this.syncingTask = {
@@ -504,8 +528,9 @@ export default {
         this.syncingTask.stageText = '创建会议任务'
         this.syncingTask.percent = 78
         // 后台预热离线模型，不阻塞创建/上传：FunASR/总结服务首次启动可能耗时较久。
-        ensureOffline().catch(() => null)
+        if (recognition.recognitionEngine === 'local') ensureOffline().catch(() => null)
         const meetingRes = await createMeeting({
+          ...recognition,
           title: buildFolioDisplayName(item.fileName),
           sourceType: 'UPLOAD',
           taskType: 'REALTIME_SUMMARY',
@@ -521,8 +546,9 @@ export default {
           ? item.fileName
           : filePath.split('/').pop()
         await uploadAudio(meetingId, filePath, undefined, uploadName)
+        uploaded = true
 
-        this.syncingTask.stageText = '启动离线转录'
+        this.syncingTask.stageText = '启动会后转写'
         this.syncingTask.percent = 94
         await startProcessing(meetingId)
 
@@ -536,14 +562,14 @@ export default {
         }, meetingId)
         if (transcribed) this.updateLocalFile(item, transcribed)
 
-        uni.showToast({ title: '已开始离线转录', icon: 'success' })
+        uni.showToast({ title: '已开始会后转写', icon: 'success' })
       } catch (error) {
         let message = error && error.message ? error.message : '同步失败'
         if (/下载超时|未返回文件数据|未开始传输/.test(message) && this.duplicateFileNames.has(item.fileName)) {
           message = describeDuplicateFolioFile(item.fileName)
         }
         const createdMeetingId = this.syncingTask && this.syncingTask.meetingId
-        if (createdMeetingId) {
+        if (createdMeetingId && !uploaded) {
           try {
             await updateMeeting(createdMeetingId, {
               status: 'FAILED',

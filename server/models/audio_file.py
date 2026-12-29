@@ -1,5 +1,6 @@
 """音频文件模型"""
 from extensions import db
+from services.meeting_media import signed_meeting_audio
 from utils.timezone import now_china
 
 
@@ -25,7 +26,7 @@ class AudioFile(db.Model):
             'meetingId': f'm_{self.meeting_id}',
             'originalName': self.original_name,
             'storedName': self.stored_name,
-            'filePath': self.file_path,
+            'filePath': signed_meeting_audio(self.file_path, self.meeting_id),
             'mimeType': self.mime_type,
             'sizeBytes': int(self.size_bytes or 0),
             'durationSec': int(self.duration_sec or 0),

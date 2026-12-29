@@ -7,6 +7,7 @@ import os
 from abc import ABC, abstractmethod
 from typing import Any
 from urllib import request
+from urllib.parse import urlsplit
 from urllib.error import HTTPError
 
 from services.asr_hotwords import hotword_payload, load_hotword_entries
@@ -119,6 +120,14 @@ class HttpOfflineAsrProvider(OfflineAsrProvider):
         prefer_qwen: bool | None = None,
     ) -> list[dict[str, Any]]:
         endpoint = (os.getenv("OFFLINE_ASR_ENDPOINT") or "http://127.0.0.1:10095/asr").strip()
+        # Recording-only meetings never call the client-side model warmup.
+        # Warm up only a configured local FunASR, after the audio is safe.
+        service = urlsplit(os.getenv("LOCAL_OFFLINE_ASR_ENDPOINT") or endpoint)
+        if (service.hostname in ("127.0.0.1", "localhost") and
+                service.port == int(os.getenv("FUNASR_PORT") or "10095")):
+            from services.model_controller import _ensure_offline
+            if (warmup := _ensure_offline()).get("status") == "error":
+                raise RuntimeError(warmup["error"])
         payload: dict[str, Any] = {"language": "zh", "meeting_title": meeting_title}
         hotwords = hotword_payload(load_hotword_entries())
         if hotwords:

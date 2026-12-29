@@ -20,7 +20,6 @@ function templatePromptPreview(template: SummaryTemplate) {
 export default function SummaryTemplateSelector({
   value,
   onChange,
-  compact = false,
   variant = 'meeting',
   before,
   after,
@@ -108,25 +107,21 @@ export default function SummaryTemplateSelector({
     }
   }, [activeTemplate])
 
-  if (loading) {
-    return <p className="text-xs text-slate-400">总结模板加载中...</p>
-  }
-
-  if (error) {
-    return <p className="text-xs text-rose-500">{error}</p>
-  }
-
-  if (templates.length === 0) {
+  if (loading || error || templates.length === 0) {
     return (
-      <div className="rounded-xl bg-white/70 border border-dashed border-slate-200 p-3 text-xs text-slate-500">
-        暂无启用模板，将使用系统默认总结规则。
+      <div className="space-y-4 max-w-2xl mx-auto">
+        {before}
+        <p className="rounded-xl bg-white border border-dashed border-slate-200 p-3 text-xs text-slate-600">
+          {loading ? '总结模板加载中…' : error || '暂无启用模板，将使用系统默认总结规则。'}
+        </p>
+        {after}
       </div>
     )
   }
 
   return (
-    <div className={`grid grid-cols-1 gap-6 overflow-hidden transition-all duration-300 ${compact ? 'xl:grid-cols-[minmax(0,1fr)_760px]' : 'xl:grid-cols-[minmax(0,1fr)_760px]'}`}>
-      <div className={`${variant === 'import' ? 'space-y-4' : 'space-y-6'} max-h-[520px] overflow-y-auto pr-1`}>
+    <div className="grid grid-cols-1 gap-6 overflow-hidden transition-all duration-300 xl:grid-cols-[minmax(0,1fr)_55%]">
+      <div className={`${variant === 'import' ? 'space-y-4' : 'space-y-6'} xl:max-h-[min(64vh,650px)] xl:overflow-y-auto pr-1 min-w-0`}>
         {before}
         <div className={variant === 'import' ? '' : 'space-y-3'}>
           <div className={`flex items-center justify-between gap-3 ${variant === 'import' ? 'mb-2' : ''}`}>
@@ -143,7 +138,7 @@ export default function SummaryTemplateSelector({
             </span>
           </div>
 
-          <div className={`${variant === 'import' ? 'grid grid-cols-1 sm:grid-cols-3 gap-2' : 'grid grid-cols-1 md:grid-cols-3 gap-3'}`}>
+          <div className={`${variant === 'import' ? 'grid grid-cols-1 sm:grid-cols-3 gap-2' : 'grid grid-cols-1 sm:grid-cols-2 gap-3'}`}>
             {templates.map((template) => {
               const selected = activeTemplate?.id === template.id
               return (
@@ -179,7 +174,7 @@ export default function SummaryTemplateSelector({
         {after}
       </div>
 
-      <aside className={`${variant === 'import' ? 'bg-white/75 border-white/80' : 'bg-white border-slate-100'} rounded-2xl border shadow-sm p-4 h-[520px] flex flex-col min-h-0`}>
+      <aside className={`${variant === 'import' ? 'bg-white/75 border-white/80' : 'bg-white border-slate-100'} rounded-2xl border shadow-sm p-4 h-[420px] xl:h-[min(64vh,650px)] flex flex-col min-h-0 min-w-0`}>
         <div className="flex items-center justify-between gap-3 mb-3">
           <div className="min-w-0">
             <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Word 内容预览</p>

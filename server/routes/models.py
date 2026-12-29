@@ -13,7 +13,10 @@ def ensure_realtime():
     """确保实时模式依赖可用：FunASR (streaming + 说话人分离)。"""
     try:
         result = _ensure_realtime()
-        return jsonify({"success": True, **result}), 200
+        if result["status"] == "disabled":
+            return jsonify({"success": False, **result}), 403
+        ok = result.get("status") in ("ok", "already_running")
+        return jsonify({"success": ok, **result}), 200 if ok else 503
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
@@ -21,10 +24,11 @@ def ensure_realtime():
 @models_bp.route("/offline/ensure", methods=["POST"])
 @jwt_required()
 def ensure_offline():
-    """确保离线模式依赖可用：FunASR + summary_server(transformers)"""
+    """确保离线模式依赖可用：FunASR"""
     try:
         result = _ensure_offline()
-        return jsonify({"success": True, **result}), 200
+        ok = result.get("status") in ("ok", "already_running")
+        return jsonify({"success": ok, **result}), 200 if ok else 503
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
@@ -35,7 +39,8 @@ def ensure_summary():
     """确保总结模式依赖可用：summary_server(transformers)"""
     try:
         result = _ensure_summary()
-        return jsonify({"success": True, **result}), 200
+        ok = result.get("status") in ("ok", "already_running")
+        return jsonify({"success": ok, **result}), 200 if ok else 503
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 

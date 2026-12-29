@@ -1,3 +1,4 @@
+import { hasFinishedRecording } from '../utils/recognition'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { meetingApi, summaryApi, type Meeting, type SummaryPayload } from '../services/api'
@@ -18,7 +19,7 @@ function markMeetingVerified(meetingId: string) {
   sessionStorage.setItem('verified_meetings', JSON.stringify([...set]))
 }
 
-type MeetingStatus = 'INTERRUPTED' | 'FAILED' | 'PROCESSING' | 'QUEUED' | 'TRANSCRIBING' | 'COMPLETED'
+type MeetingStatus = 'RECORDING' | 'INTERRUPTED' | 'FAILED' | 'PROCESSING' | 'QUEUED' | 'TRANSCRIBING' | 'COMPLETED'
 
 interface MeetingCard {
   id: string
@@ -39,6 +40,7 @@ interface MeetingCard {
 }
 
 const STATUS_MAP: Record<MeetingStatus, { dot: string; text: string; color: string; pulse: boolean }> = {
+  RECORDING: { dot: 'bg-emerald-500', text: '录音中', color: 'text-emerald-700', pulse: true },
   INTERRUPTED: { dot: 'bg-rose-500', text: '已中断', color: 'text-rose-600', pulse: true },
   FAILED: { dot: 'bg-rose-500', text: '失败', color: 'text-rose-600', pulse: false },
   PROCESSING: { dot: 'bg-indigo-500', text: '处理中', color: 'text-indigo-600', pulse: true },
@@ -105,6 +107,7 @@ function formatDuration(sec: number): string {
 
 function mapMeetingToCard(row: Meeting): MeetingCard {
   const statusMap: Record<string, MeetingStatus> = {
+    RECORDING: 'RECORDING',
     INTERRUPTED: 'INTERRUPTED',
     FAILED: 'FAILED',
     CREATED: 'PROCESSING',
@@ -117,11 +120,12 @@ function mapMeetingToCard(row: Meeting): MeetingCard {
   }
   const status = statusMap[row.status] || 'PROCESSING'
   const hrefMap: Record<MeetingStatus, string> = {
+    RECORDING: '/transcript',
     INTERRUPTED: '/interrupted',
     FAILED: '/summary',
     PROCESSING: '/summary',
     QUEUED: '/summary',
-    TRANSCRIBING: row.sourceType === 'REALTIME' ? '/transcript' : '/summary',
+    TRANSCRIBING: '/summary',
     COMPLETED: '/summary',
   }
   const speakerNames = row.speakerNames || []
@@ -132,7 +136,7 @@ function mapMeetingToCard(row: Meeting): MeetingCard {
     id: row.id,
     title: row.title,
     status,
-    href: `${hrefMap[status]}?meetingId=${encodeURIComponent(row.id)}`,
+    href: `${hasFinishedRecording(row) ? hrefMap[status] : '/transcript'}?meetingId=${encodeURIComponent(row.id)}`,
     source: row.sourceType === 'REALTIME' ? '实时语音会议' : '上传音视频',
     date: (row.createdAt || '').slice(0, 10) || '--',
     createdText: relativeTime(row.createdAt),
@@ -335,7 +339,7 @@ export default function MeetingsPage() {
             <button className="glass-button size-9 rounded-full flex items-center justify-center" type="button">
               <span className="material-symbols-outlined text-[20px] text-slate-600">settings</span>
             </button>
-            <div className="absolute right-0 top-full mt-2 w-44 py-2 rounded-xl glass-dropdown opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50">
+            <div className="absolute right-0 top-full mt-2 w-44 py-2 rounded-xl glass-dropdown opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-200 z-50">
               <Link
                 to="/voiceprint"
                 className="flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:text-primary hover:bg-white/40 transition-colors"
@@ -430,6 +434,7 @@ export default function MeetingsPage() {
                 key={meeting.id}
                 className="glass-meeting-card group has-accent"
                 onMouseEnter={() => {
+                  if (meeting.status === 'RECORDING') return
                   if (meeting.status === 'FAILED' && meeting.errorMessage) return
                   handleCardMouseEnter(meeting.id, meeting.locked)
                 }}
@@ -525,7 +530,9 @@ export default function MeetingsPage() {
                     <div className="card-hover-summary-text">
                       {!isVerified
                         ? '该会议已加密，请先验证密码。'
-                        : meeting.status === 'FAILED' && meeting.errorMessage
+                        : meeting.status === 'RECORDING'
+                          ? '会议期间仅录音，结束后开始转写。'
+                          : meeting.status === 'FAILED' && meeting.errorMessage
                           ? meeting.errorMessage
                           : hoverSummary ?? '加载中...'}
                     </div>
@@ -540,7 +547,7 @@ export default function MeetingsPage() {
                         }
                       }}
                     >
-                      查看
+                      {meeting.href.startsWith('/transcript') ? '进入会议' : '查看'}
                     </button>
                     <button
                       type="button"

@@ -6,6 +6,7 @@ from utils.timezone import now_china
 class TranscriptSegment(db.Model):
     """会议转录片段"""
     __tablename__ = 'transcript_segments'
+    __table_args__ = {'sqlite_autoincrement': True}
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     meeting_id = db.Column(db.Integer, db.ForeignKey('meetings.id'), nullable=False, index=True)

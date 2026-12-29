@@ -1,0 +1,2 @@
+# Extra for VOLC_AUDIO_DELIVERY=cos only. HTTPS relay uses the core dependencies.
+cos-python-sdk-v5>=1.9.47,<2

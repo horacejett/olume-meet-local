@@ -291,7 +291,7 @@ const WordPreview = forwardRef<WordEditorHandle, {
             initialZoom={0.85}
             className="h-full min-h-[520px] bg-white"
             onChange={() => updateDirty(true)}
-            onError={(message) => setError(message || 'Word 编辑器加载失败')}
+            onError={(error) => setError(error.message || 'Word 编辑器加载失败')}
           />
         ) : null}
       </div>

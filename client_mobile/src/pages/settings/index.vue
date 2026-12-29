@@ -62,10 +62,10 @@
             <view class="speaker-main">
               <text class="speaker-name">{{ speaker.name }}</text>
               <text class="speaker-meta">
-                {{ speaker.hasEmbedding ? '已完成声纹提取' : '样本待处理' }}
+                {{ speaker.recognitionEngine === 'volcengine' ? '火山引擎' : '本地' }} · {{ speaker.hasEmbedding ? '声纹已录入' : '样本待处理' }}
               </text>
             </view>
-            <view class="speaker-delete" @tap="removeSpeaker(speaker.id)">
+            <view class="speaker-delete" @tap="removeSpeaker(speaker)">
               <text class="speaker-delete-text">删除</text>
             </view>
           </view>
@@ -151,10 +151,13 @@ export default {
       }
     },
 
-    async removeSpeaker(speakerId) {
+    async removeSpeaker(speaker) {
+      const speakerId = speaker.id
+      const engine = speaker.recognitionEngine === 'volcengine' ? '火山引擎' : '本地'
       uni.showModal({
         title: '确认删除',
-        content: '删除后该说话人样本将不可恢复，确定继续吗？',
+        content: `确定删除${engine}的「${speaker.name}」声纹吗？删除后无法恢复。`,
+        confirmText: '删除',
         success: async (res) => {
           if (!res.confirm) return
           try {
@@ -173,7 +176,11 @@ export default {
     },
 
     showSampleHint() {
-      uni.showToast({ title: '移动端样本录制入口稍后补充', icon: 'none' })
+      uni.showModal({
+        title: '添加说话人样本',
+        content: '请在电脑端声纹管理中选择本地或火山引擎并录入样本。两个引擎的声纹库相互独立。',
+        showCancel: false,
+      })
     },
 
     goBack() {

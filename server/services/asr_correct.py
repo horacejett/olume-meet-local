@@ -25,6 +25,7 @@ import logging
 import os
 from typing import Any
 from urllib import request as urlrequest
+from urllib.parse import urlsplit
 from urllib.error import URLError, HTTPError
 
 logger = logging.getLogger(__name__)
@@ -100,6 +101,15 @@ def correct_transcript_rows(
     payload = {"topic": topic or "", "segments": segments_payload}
 
     try:
+        # Summary is no longer preloaded alongside FunASR. A remote correction
+        # endpoint must never cause a local model to start.
+        endpoint = urlsplit(_endpoint())
+        if (endpoint.hostname in ("127.0.0.1", "localhost") and
+                endpoint.port == int(os.getenv("SUMMARY_SERVER_PORT") or "8001")):
+            from services.model_controller import _ensure_summary
+            if (warmup := _ensure_summary()).get("status") == "error":
+                base_stat["reason"] = warmup["error"]
+                return base_stat
         data = _post_json(_endpoint(), payload, timeout=_timeout_sec())
     except (HTTPError, URLError) as exc:
         logger.warning("[asr_correct-client] 调用失败，跳过纠错: %s", exc)

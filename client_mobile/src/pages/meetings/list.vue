@@ -181,7 +181,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { deleteMeeting, getMeetings, verifyPassword } from '@/api/meeting'
-import { buildMeetingListStatusParam, buildMeetingTarget, mapMeetingCard } from '@/utils/meeting'
+import { buildMeetingListStatusParam, buildMeetingTarget } from '@/utils/meeting'
+import { mapRecordingCard } from '@/utils/recordingRecovery'
 import { isMeetingVerified, markMeetingVerified } from '@/utils/session'
 import { getNavBarMetrics } from '@/utils/navBar'
 import { isAuthenticated } from '@/utils/request'
@@ -299,7 +300,7 @@ async function loadMeetings(reset = false, force = false) {
   try {
     const res = await getMeetings(buildParams())
     if (requestId !== latestLoadRequestId) return
-    const items = (res.items || []).map(mapMeetingCard)
+    const items = (res.items || []).map(mapRecordingCard)
     total.value = res.total || 0
     meetings.value = reset ? items : [...meetings.value, ...items]
     noMore.value = meetings.value.length >= total.value
@@ -325,11 +326,16 @@ function sourceLabel(item) {
 }
 
 function describeCard(item) {
+  if (item.hasPendingRecording) return '本机有待保存的录音，点按继续上传。'
+  if (item.status === 'RECORDING') return '实时转写已关闭，结束录音后开始转写。'
+  if (item.status === 'PAUSED') return '录音已暂停，请检查设备连接。'
+  if (item.status === 'CREATED' && item.sourceType === 'REALTIME') return '等待开始录音。'
+  if (item.status === 'COMPLETED' && item.taskType === 'TRANSCRIPT_ONLY') return '转写已完成，点按查看全文。'
   if (item.summaryText) return item.summaryText
   if (item.errorMessage) return item.errorMessage
   if (item.statusKey === 'done') return '已生成完整纪要，可进入复核、导出与分享。'
-  if (item.status === 'QUEUED') return '任务已排队，等待离线引擎空闲后自动开始处理。'
-  if (item.statusKey === 'recording') return '离线引擎处理中，预计稍后生成首版纪要。'
+  if (item.status === 'QUEUED') return '录音已排队，稍后自动开始处理。'
+  if (item.statusKey === 'recording') return '正在转写，稍后可查看全文。'
   if (item.statusKey === 'failed') return '检测到音频或处理异常，建议重新上传或从中断点继续。'
   if (item.statusKey === 'processing') return '音频上传完成，正在排队处理。'
   return '点击查看会议详情。'

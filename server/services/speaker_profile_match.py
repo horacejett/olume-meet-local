@@ -73,7 +73,7 @@ def load_profiles_for_user(
         if setting is not None and not bool(setting.auto_label_enabled):
             return []
 
-    rows = SpeakerProfile.query.order_by(SpeakerProfile.id.asc()).all()
+    rows = SpeakerProfile.query.filter(SpeakerProfile.cloud_speak_id.is_(None)).order_by(SpeakerProfile.id.asc()).all()
     states: list[ProfileState] = []
     for row in rows:
         emb = _embedding_list(row.embedding)

@@ -33,7 +33,7 @@
             <view class="action-icon-mic-stick"></view>
             <view class="action-icon-mic-base"></view>
           </view>
-          <text class="action-tagline">实时录音、离线转写、纪要整理一体完成</text>
+          <text class="action-tagline">会议录音、语音转写与纪要整理</text>
         </view>
         <view class="action-buttons">
           <view class="action-btn action-btn-primary" @tap="goMeetingCreate">
@@ -102,7 +102,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { getMeetings } from '@/api/meeting'
-import { mapMeetingCard, buildMeetingTarget, formatDuration, parseMeetingDate } from '@/utils/meeting'
+import { buildMeetingTarget, formatDuration, parseMeetingDate } from '@/utils/meeting'
+import { mapRecordingCard } from '@/utils/recordingRecovery'
 import { getNavBarMetrics } from '@/utils/navBar'
 
 const navBarHeight = ref(64)
@@ -125,8 +126,8 @@ const recentSubtitle = computed(() => {
   const m = recentMeeting.value
   if (!m) return ''
   const kind = m.sourceType === 'REALTIME' ? '实时会议' : '录音会议'
-  if (m.statusKey === 'done') return `${kind} · 已生成纪要`
-  if (m.statusKey === 'recording') return `${kind} · 转写中`
+  if (m.statusKey === 'done') return `${kind} · 已完成`
+  if (m.statusKey === 'recording') return `${kind} · ${m.statusLabel}`
   if (m.statusKey === 'failed') return `${kind} · 已中断`
   return kind
 })
@@ -134,9 +135,13 @@ const recentSubtitle = computed(() => {
 const recentDescription = computed(() => {
   const m = recentMeeting.value
   if (!m) return ''
+  if (m.hasPendingRecording) return '本机有待保存的录音，点按继续上传。'
+  if (m.status === 'RECORDING') return '实时转写已关闭，结束录音后开始转写。'
+  if (m.status === 'PAUSED') return '录音已暂停，请检查设备连接。'
+  if (m.status === 'COMPLETED' && m.taskType === 'TRANSCRIPT_ONLY') return '转写已完成，点按查看全文。'
   if (m.summaryText) return m.summaryText
   if (m.statusKey === 'done') return '已整理完整会议纪要，可直接查看结论、决策与行动项。'
-  if (m.statusKey === 'recording') return '离线引擎正在处理，稍后可查看生成的纪要内容。'
+  if (m.statusKey === 'recording') return '正在转写，稍后可查看全文。'
   if (m.statusKey === 'failed') return '会议中断，支持从中断点继续录音或重新上传音频。'
   return '打开查看会议详情、转写与纪要。'
 })
@@ -156,7 +161,7 @@ async function loadMeetings() {
     const res = await getMeetings({ page: 1, pageSize: 20 })
     if (requestId !== latestLoadRequestId) return
     const items = Array.isArray(res.items) ? res.items : []
-    const mapped = items.map(mapMeetingCard)
+    const mapped = items.map(mapRecordingCard)
 
     // Stats: within last 7 days
     const weekAgo = Date.now() - 7 * 24 * 3600 * 1000
