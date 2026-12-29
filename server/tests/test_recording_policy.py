@@ -234,7 +234,7 @@ def test_volc_end_to_end_and_summary_stays_local(session, imported):
     url = data["audioUrl"]
     assert "?play=" in url
     assert s.client.get(url.split("?")[0]).status_code == 404
-    assert s.client.get(url, headers={"Range": "bytes=0-3"}).data == b"RIFF"
+    assert s.client.get(url, headers={"Range": "bytes=0-3"}, buffered=True).data == b"RIFF"
     worker._run_summary_generation(s.app, 1)
     assert s.detail(key)["summaryStatus"] == "COMPLETED"
     s.summarize.assert_called_once()
@@ -252,7 +252,7 @@ def test_cloud_timeout_restart_and_retry_keep_original_job(session):
     assert UUID(original)
     assert not s.cloud.call_args.kwargs["resume"]
     assert s.post(key + "/end").json["meeting"]["status"] == "FAILED"
-    assert s.client.get(s.detail(key)["audioUrl"]).data == AUDIO
+    assert s.client.get(s.detail(key)["audioUrl"], buffered=True).data == AUDIO
     assert s.post(key + "/start-processing").status_code == 200
     with s.app.app_context():
         _recover_stale_meeting_jobs(db)
@@ -371,7 +371,7 @@ def test_local_unavailable_after_recording_does_not_delete_original(session):
     worker._run_offline_processing(s.app, 1)
     data = s.detail(key)
     assert data["status"] == "FAILED"
-    assert s.client.get(data["audioUrl"]).data == AUDIO
+    assert s.client.get(data["audioUrl"], buffered=True).data == AUDIO
     s.cloud.assert_not_called()
     s.later.assert_not_called()
 
@@ -422,7 +422,7 @@ def test_real_wav_to_signed_handoff_and_replay_after_mock_asr(session, monkeypat
         if url.endswith("/submit"):
             path = urlsplit(json.loads(body)["audio"]["url"]).path
             temporary.append(path)
-            assert s.client.get(path).data.startswith(b"ID3")
+            assert s.client.get(path, buffered=True).data.startswith(b"ID3")
             result = {}
         else:
             result = {"result": {"utterances": [
@@ -449,7 +449,7 @@ def test_real_wav_to_signed_handoff_and_replay_after_mock_asr(session, monkeypat
     assert s.client.get(temporary[0]).status_code == 404
     assert not list((tmp_path / "relay").iterdir())
     assert ".mp3?play=" in detail["audioUrl"]
-    assert s.client.get(detail["audioUrl"]).data.startswith(b"ID3")
+    assert s.client.get(detail["audioUrl"], buffered=True).data.startswith(b"ID3")
     assert s.upload(key, data.getvalue()).json["duplicate"]
     s.queue.assert_called_once()
 
@@ -628,7 +628,7 @@ def test_live_incomplete_recording_saved_and_fallback_requires_consent(live, fai
     assert s.upload(key).json["duplicate"]
     assert s.post(key + "/end").status_code == 200
     saved = s.detail(key)
-    assert s.client.get(saved["audioUrl"]).data == AUDIO
+    assert s.client.get(saved["audioUrl"], buffered=True).data == AUDIO
     if fallback:
         s.queue.assert_called_once()
         worker._run_offline_processing(s.app, 1)
@@ -806,7 +806,7 @@ def test_resume_after_browser_crash_merges_real_containers_once(live, tmp_path, 
     data = s.detail(key)
     assert len(data["audioFiles"]) == 1 and data["audioDurationSec"] == 2
     output = tmp_path / "joined.webm"
-    output.write_bytes(s.client.get(data["audioUrl"]).data)
+    output.write_bytes(s.client.get(data["audioUrl"], buffered=True).data)
     samples = _samples(output)
     assert _tone(samples, 0) == pytest.approx(400, abs=5)
     assert _tone(samples, 48000) == pytest.approx(800, abs=5)

@@ -205,7 +205,9 @@ def get_model_health(*, engine: str = "local") -> dict[str, Any]:
                 name="offline_asr",
                 provider_env="OFFLINE_ASR_PROVIDER",
                 endpoint_env="OFFLINE_ASR_ENDPOINT",
-                payload={"meeting_title": "health-check", "audio_base64": wav_b64, "format": "wav", "language": "zh"},
+                # No speech is expected. The external ASR has its own readiness probe.
+                payload={"meeting_title": "health-check", "audio_base64": wav_b64, "format": "wav",
+                         "language": "zh", "use_qwen": False},
             )
         )
         if realtime_allowed():

@@ -43,7 +43,7 @@ from models.meeting_speaker import MeetingSpeaker
 from models.focus_segment import FocusSegment
 from models.transcript_segment import TranscriptSegment
 from services import volc_stream, volcengine
-from services.recognition import audio_lock
+from services.recognition import OPEN_STREAM_HANDLERS, audio_lock
 from services.focus_boundary import update_meeting_transcript_highlights
 from services.forced_aligner import (
     align_segments_timestamps,
@@ -62,6 +62,7 @@ from services.task_runner import (
 )
 from services.realtime_clock import choose_focus_clock_ms, choose_focus_marker_ms, choose_realtime_clock_base_ms
 from services.realtime_commit import (
+    _int_env,
     can_append_transcript,
     defer_max_retries,
     is_strict_speaker_commit,
@@ -267,6 +268,14 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
         if not meeting:
             ws.send(json.dumps({"type": "error", "message": "会议不存在"}))
             return
+        if "recordingId" in request.args and request.args["recordingId"] != meeting.recording_id:
+            ws.send(json.dumps({"type": "error", "code": "RECORDING_MISMATCH",
+                                "message": "录音与会议不符，请保留原录音"}))
+            return
+        if pk in OPEN_STREAM_HANDLERS:
+            ws.send(json.dumps({"type": "error", "code": MEETING_IN_PROGRESS_ERROR_CODE,
+                                "message": MEETING_IN_PROGRESS_MESSAGE}))
+            return
         uses_cloud_asr = meeting.recognition_engine == "volcengine"
         resuming = meeting.status == "PAUSED" and meeting.resume_offset_ms is not None
         if (not meeting.live_transcription or meeting.ended_at or meeting.recording_digest
@@ -282,13 +291,45 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
                 "message": guard.get("message") or MEETING_IN_PROGRESS_MESSAGE,
             }, ensure_ascii=False))
             return
-        meeting.status = "TRANSCRIBING"
-        meeting.connection_status = "CONNECTED"
-        meeting.started_at = meeting.started_at or now_china()
-        db.session.commit()
+        try:
+            meeting.status = "TRANSCRIBING"
+            meeting.connection_status = "CONNECTED"
+            meeting.started_at = meeting.started_at or now_china()
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            finish_realtime_session(pk)
+            raise
+        OPEN_STREAM_HANDLERS.add(pk)
 
+    # Cover setup too. A configuration error or a failed speaker lookup used
+    # to escape before the receive loop, permanently occupying the live slot.
+    status = "FAILED"
+    try:
+        status = _run_meeting_stream(ws, meeting, user_id, uses_cloud_asr, resuming)
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning("[ASR] 实时处理异常 meeting=%d (%s)", pk, type(exc).__name__)
+        try:
+            ws.send(json.dumps({"type": "error", "message": "实时转写中断，请保留录音"}, ensure_ascii=False))
+        except Exception:
+            pass
+    finally:
+        with audio_lock(pk), CAPTURE_LOCK:
+            try:
+                _finish_stream_if_live(pk, status)
+            except Exception:
+                db.session.rollback()
+                logger.warning("会议状态更新失败 meeting_id=%s", pk)
+            finally:
+                OPEN_STREAM_HANDLERS.discard(pk)
+                finish_realtime_session(pk)
+
+
+def _run_meeting_stream(ws, meeting: Meeting, user_id: int, uses_cloud_asr: bool, resuming: bool) -> str:
+    pk = meeting.id
     # ── Config ──
-    asr_interval = max(1, int(os.getenv("REALTIME_ASR_INTERVAL_CHUNKS", "2")))
+    asr_interval = max(1, _int_env("REALTIME_ASR_INTERVAL_CHUNKS", 2))
     # 触发 ASR 的最小累积音频间隔（墙钟毫秒）。
     #
     # ``asr_interval`` 是"按收到的消息个数"触发，隐含假设每个消息 ≈ 2s 音频
@@ -301,8 +342,8 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
     # 最终触发用 force 放行，不受此限，确保尾部音频不丢。实时场景下墙钟时间≈音频
     # 时长；submit_segment 内部仍按真实 PCM 增量处理，节流只影响"多久识别一次"，
     # 不会丢音频（all_raw_audio 累积全部字节，每次全量解码抽增量）。
-    asr_min_submit_interval_ms = max(0, int(os.getenv("REALTIME_ASR_MIN_SUBMIT_INTERVAL_MS", "1800")))
-    enrich_interval = max(asr_interval + 1, int(os.getenv("REALTIME_ENRICH_INTERVAL_CHUNKS", "5")))
+    asr_min_submit_interval_ms = max(0, _int_env("REALTIME_ASR_MIN_SUBMIT_INTERVAL_MS", 1800))
+    enrich_interval = max(asr_interval + 1, _int_env("REALTIME_ENRICH_INTERVAL_CHUNKS", 5))
     # Max gap (ms) between prev.end and next.start to merge same-speaker rows.
     # <=0 / 非法值视为配置错误，由 parse_merge_max_gap_ms 退回默认 3000，避免
     # 跨任意长静默把同一发言人粘连到同一张卡片（休会 10 分钟后继续讲也合并）。
@@ -316,6 +357,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
     base_offset_ms = max(_latest_end_ms(meeting.id), int(meeting.resume_offset_ms or 0))
     stream_offset_ms: int = base_offset_ms
     session_ended = False
+    upstream_failed = False
     policy_checked_at = time.monotonic()
     audio_stream_config: dict[str, Any] = {
         "format": "",
@@ -406,16 +448,12 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
             }, ensure_ascii=False))
         except Exception:
             pass
-        try:
-            _finish_stream_if_live(pk, "FAILED")
-        finally:
-            finish_realtime_session(pk)
-            executor.shutdown(wait=False, cancel_futures=True)
-            asr_submit_executor.shutdown(wait=False, cancel_futures=True)
-            optimize_executor.shutdown(wait=False, cancel_futures=True)
-            if asr_session is not None:
-                asr_session.close()
-        return
+        executor.shutdown(wait=False, cancel_futures=True)
+        asr_submit_executor.shutdown(wait=False, cancel_futures=True)
+        optimize_executor.shutdown(wait=False, cancel_futures=True)
+        if asr_session is not None:
+            asr_session.close()
+        return "FAILED"
 
     # ── Internal helpers (closures over handler state) ───────────────────────
 
@@ -425,7 +463,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
             meeting.focus_segments.order_by(FocusSegment.start_offset_ms.asc(), FocusSegment.id.asc()).all()
         )
         for seg in focus_rows:
-            start_ms = int(seg.start_offset_ms or seg.raw_start_offset_ms or 0)
+            start_ms = seg.effective_start_ms
             end_raw = seg.end_offset_ms if seg.end_offset_ms is not None else seg.raw_end_offset_ms
             ranges.append((start_ms, int(end_raw) if end_raw is not None else None))
         return ranges
@@ -436,7 +474,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
             meeting.focus_segments.order_by(FocusSegment.start_offset_ms.asc(), FocusSegment.id.asc()).all()
         )
         for seg in focus_rows:
-            marker = int(seg.start_offset_ms or seg.raw_start_offset_ms or 0)
+            marker = seg.effective_start_ms
             if start_ms < marker < end_ms:
                 points.add(marker)
             end_raw = seg.end_offset_ms if seg.end_offset_ms is not None else seg.raw_end_offset_ms
@@ -1987,7 +2025,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
         - 网络层异常 / FunASR 服务挂掉 → 客户端拿到默认 ``asr_dead``
         会议状态被置 FAILED，避免后续 ``finally`` 把会议错误地置为 PAUSED/COMPLETED。
         """
-        nonlocal session_ended
+        nonlocal upstream_failed
         if asr_session is None or asr_session.is_alive():
             return True
         err = asr_session.pop_last_error() or {
@@ -2002,11 +2040,7 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
             }, ensure_ascii=False))
         except Exception:
             pass
-        try:
-            _finish_stream_if_live(meeting.id, "FAILED")
-        except Exception:
-            logger.warning("[ASR-watchdog] 会议状态置 FAILED 失败 meeting_id=%s", meeting.id)
-        session_ended = True
+        upstream_failed = True
         return False
 
     try:
@@ -2211,13 +2245,6 @@ def ws_meeting_realtime(ws, meeting_id):  # noqa: C901 – inherently complex ha
         executor.shutdown(wait=False, cancel_futures=True)
         asr_submit_executor.shutdown(wait=False, cancel_futures=True)
         optimize_executor.shutdown(wait=False, cancel_futures=True)
-        # A closed socket is not proof of upload. Publish the state before
-        # releasing the slot, so a new connection cannot inherit stale cleanup.
-        with audio_lock(pk), CAPTURE_LOCK:
-            try:
-                _finish_stream_if_live(pk, "PAUSED" if session_ended else "INTERRUPTED")
-            except Exception:
-                db.session.rollback()
-                logger.warning("会议状态更新失败 meeting_id=%s", pk)
-            finally:
-                finish_realtime_session(pk)
+    if upstream_failed:
+        return "FAILED"
+    return "PAUSED" if session_ended else "INTERRUPTED"

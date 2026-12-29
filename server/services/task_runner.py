@@ -91,27 +91,29 @@ def _classify_process_error(exc: BaseException, default: str = "PROCESS_FAILED")
 
 def _release_stale_realtime_slot() -> None:
     """Drop the in-memory realtime slot if the meeting is no longer actually live."""
-    with _SCHEDULER_CONDITION:
-        active_id = _ACTIVE_REALTIME_MEETING_ID
-    if active_id is None:
+    # The socket reserves its slot just before committing TRANSCRIBING.
+    # If it is opening or closing, defer the check to the next scheduler tick.
+    # Never wait on CAPTURE_LOCK here: callers may already hold a DB write lock.
+    if not CAPTURE_LOCK.acquire(blocking=False):
         return
-    meeting = Meeting.query.get(active_id)
-    # A newly reserved in-memory slot can precede its first persisted status.
-    if meeting is None:
-        return
-    live = (
-        meeting.ended_at is None
-        and str(meeting.status or "").upper() == "TRANSCRIBING"
-        and str(meeting.source_type or "").upper() == "REALTIME"
-    )
-    if live:
-        return
-    finish_realtime_session(active_id)
-    logging.getLogger(__name__).warning(
-        "[scheduler] 释放过期实时槽位 meeting=%s status=%s，避免继续阻塞队列",
-        active_id,
-        getattr(meeting, "status", None),
-    )
+    try:
+        with _SCHEDULER_CONDITION:
+            active_id = _ACTIVE_REALTIME_MEETING_ID
+        if active_id is None:
+            return
+        meeting = db.session.get(Meeting, active_id, populate_existing=True)
+        if meeting is None:
+            return
+        if (meeting.ended_at is None and str(meeting.status or "").upper() == "TRANSCRIBING"
+                and str(meeting.source_type or "").upper() == "REALTIME"):
+            return
+        finish_realtime_session(active_id)
+        logging.getLogger(__name__).warning(
+            "[scheduler] 释放过期实时槽位 meeting=%s status=%s，避免继续阻塞队列",
+            active_id, meeting.status,
+        )
+    finally:
+        CAPTURE_LOCK.release()
 
 
 def _has_active_realtime_in_db(*, exclude_meeting_id: int | None = None) -> bool:
@@ -207,10 +209,18 @@ def has_active_realtime_session() -> bool:
         return _ACTIVE_REALTIME_MEETING_ID is not None
 
 
-def offline_queue_busy() -> bool:
-    """Whether any offline/refine/summary heavy task is running or waiting."""
+def offline_queue_busy(*, meeting_id: int | None = None, kind: str | None = None) -> bool:
+    """Check active and waiting jobs before a meeting is deleted or retried."""
     with _SCHEDULER_CONDITION:
-        return _ACTIVE_OFFLINE_TASK is not None or bool(_OFFLINE_QUEUE)
+        if meeting_id is None and kind is None:
+            return _ACTIVE_OFFLINE_TASK is not None or bool(_OFFLINE_QUEUE)
+
+        def matches(key):
+            return ((meeting_id is None or key[1] == meeting_id)
+                    and (kind is None or key[0] == kind))
+
+        return ((_ACTIVE_OFFLINE_TASK is not None and matches(_ACTIVE_OFFLINE_TASK))
+                or any(matches(key) for key in _OFFLINE_QUEUE_KEYS))
 
 
 def _wait_until_realtime_idle(app, *, meeting_id: int, status_field: str = "status") -> None:
@@ -265,8 +275,12 @@ def _enqueue_serial_task(kind: str, app, meeting_id: int) -> bool:
 
 
 def _fail_serial_task(app, kind: str, meeting_id: int, exc: BaseException) -> None:
+    if kind == "playback":
+        # The worker has already logged this. The saved source and transcript
+        # remain usable, and a conversion failure is never grounds to repeat ASR.
+        return
     with app.app_context():
-        meeting = Meeting.query.get(meeting_id)
+        meeting = db.session.get(Meeting, meeting_id)
         if not meeting:
             return
         message = str(exc)
@@ -474,7 +488,10 @@ def _resolve_audio_source(meeting: Meeting) -> str | None:
             return None
         return source
 
-    # 兜底：实时录音的本地存储路径
+    # Only legacy meetings lacked a URL. SQLite may reuse the integer id
+    # of a deleted meeting whose recording directory is still on disk.
+    if meeting.recording_id or meeting.recording_digest or meeting.cloud_app_id:
+        return None
     file_name = (meeting.audio_file_name or "").strip()
     if not file_name:
         return None
@@ -658,7 +675,7 @@ def _run_offline_processing(app, meeting_id: int) -> None:
         return
     try:
         with app.app_context():
-            meeting = Meeting.query.get(meeting_id)
+            meeting = db.session.get(Meeting, meeting_id)
             if not meeting:
                 return
 
@@ -754,7 +771,7 @@ def _run_offline_processing(app, meeting_id: int) -> None:
             enqueue_summary_generation(app, meeting_id)
     except Exception as exc:  # pragma: no cover
         with app.app_context():
-            meeting = Meeting.query.get(meeting_id)
+            meeting = db.session.get(Meeting, meeting_id)
             if meeting:
                 meeting.status = "FAILED"
                 meeting.error_code = _classify_process_error(exc)
@@ -785,7 +802,7 @@ def _run_realtime_refine(app, meeting_id: int) -> None:
         return
     try:
         with app.app_context():
-            meeting = Meeting.query.get(meeting_id)
+            meeting = db.session.get(Meeting, meeting_id)
             if not meeting:
                 return
 
@@ -838,7 +855,7 @@ def _run_realtime_refine(app, meeting_id: int) -> None:
         _wait_for_idle_streaming(app, meeting_id, max_wait_sec=idle_wait)
 
         with app.app_context():
-            meeting = Meeting.query.get(meeting_id)
+            meeting = db.session.get(Meeting, meeting_id)
             if not meeting:
                 return
             if (meeting.refine_status or "").upper() != "RUNNING":
@@ -936,7 +953,7 @@ def _run_realtime_refine(app, meeting_id: int) -> None:
     except Exception as exc:
         import traceback
         with app.app_context():
-            meeting = Meeting.query.get(meeting_id)
+            meeting = db.session.get(Meeting, meeting_id)
             if meeting:
                 meeting.refine_status = "FAILED"
                 meeting.error_code = _classify_process_error(exc, "REFINE_FAILED")
@@ -995,7 +1012,7 @@ def _run_summary_generation(app, meeting_id: int, _retry: int = 0) -> None:
     lock = _meeting_lock(meeting_id)
     if not lock.acquire(timeout=lock_timeout_sec):
         with app.app_context():
-            meeting = Meeting.query.get(meeting_id)
+            meeting = db.session.get(Meeting, meeting_id)
             if meeting:
                 meeting.summary_status = "FAILED"
                 meeting.error_code = "SUMMARY_LOCK_TIMEOUT"
@@ -1005,9 +1022,10 @@ def _run_summary_generation(app, meeting_id: int, _retry: int = 0) -> None:
                 )
                 db.session.commit()
         return
+    lock_held = True
     try:
         with app.app_context():
-            meeting = Meeting.query.get(meeting_id)
+            meeting = db.session.get(Meeting, meeting_id)
             if not meeting:
                 return
 
@@ -1135,18 +1153,17 @@ def _run_summary_generation(app, meeting_id: int, _retry: int = 0) -> None:
             # External ASR stays available across summary retries.
             log.info("总结失败可重试，%ds 后自动重试 meeting_id=%s", 5, meeting_id)
             lock.release()
+            lock_held = False
             time.sleep(5)
             _run_summary_generation(app, meeting_id, _retry=_retry + 1)
             return
         with app.app_context():
-            meeting = Meeting.query.get(meeting_id)
+            meeting = db.session.get(Meeting, meeting_id)
             if meeting:
                 meeting.summary_status = "FAILED"
                 meeting.error_code = _classify_process_error(exc, "SUMMARY_FAILED")
                 meeting.error_message = str(exc)
                 db.session.commit()
     finally:
-        try:
+        if lock_held:
             lock.release()
-        except RuntimeError:
-            pass

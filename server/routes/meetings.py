@@ -32,7 +32,9 @@ from models.folio_offline_record import (
 from services.qa_history import sanitize_qa_history
 from services.focus_boundary import update_meeting_transcript_highlights
 from services.meeting_finalize import plan_meeting_finalize
-from services.recognition import audio_lock, file_authorized, meeting_choices, recognition_options, requested_engine
+from services.recognition import (
+    OPEN_STREAM_HANDLERS, audio_lock, file_authorized, meeting_choices, recognition_options, requested_engine,
+)
 from services.recording_upload import recording_digests, store_recording
 from services import volcengine
 from services.meeting_recovery import (
@@ -202,12 +204,32 @@ def _owned_meeting(meeting_id):
     return meeting
 
 
+def _check_recording_id(meeting, data=None):
+    # Older clients do not have this field. New clients must never target a
+    # different capture after SQLite reuses a deleted integer meeting id.
+    if data is None:
+        data = request.get_json(silent=True)
+    if isinstance(data, dict) and 'recordingId' in data and data['recordingId'] != meeting.recording_id:
+        response = jsonify(error='录音与会议不符，请保留原录音', code='RECORDING_MISMATCH')
+        response.status_code = 409
+        abort(response)
+
+
 def _serialize_audio(fn):
     @wraps(fn)
     def guarded(meeting_id):
         with audio_lock(_normalize_meeting_pk(meeting_id)):
             return fn(meeting_id)
     return guarded
+
+
+def _check_retry_ready(meeting, kind):
+    # A worker commits its final DB state before clearing the queue key.
+    # Retrying in that window would set a running state but enqueue nothing.
+    if offline_queue_busy(meeting_id=meeting.id, kind=kind):
+        response = jsonify(error='上一次任务还在收尾，请稍后重试')
+        response.status_code = 409
+        abort(response)
 
 
 def _normalize_transcript_pk(transcript_id):
@@ -339,6 +361,7 @@ def start_recording(meeting_id):
     """Start without an ASR socket, or continue recording after ASR fails."""
     with CAPTURE_LOCK:
         meeting = _owned_meeting(meeting_id)
+        _check_recording_id(meeting)
         if meeting.source_type != 'REALTIME' or meeting.ended_at or meeting.recording_digest or meeting.cloud_stream_digest:
             return jsonify(error='本场会议已结束或不支持现场录音'), 409
         if meeting.status not in ('RECORDING', 'CREATED', 'TRANSCRIBING', 'PAUSED', 'INTERRUPTED', 'FAILED'):
@@ -358,9 +381,11 @@ def start_recording(meeting_id):
 
 @meetings_bp.route('/<meeting_id>/recording-heartbeat', methods=['POST'])
 @jwt_required()
+@_serialize_audio
 def recording_heartbeat(meeting_id):
     with CAPTURE_LOCK:
         meeting = _owned_meeting(meeting_id)
+        _check_recording_id(meeting)
         if (meeting.status != 'RECORDING' or meeting.ended_at or recording_conflict(meeting.id)
                 or realtime_session_conflict(exclude_meeting_id=meeting.id)):
             return jsonify(error='录音会话已失效，请保留本地录音并在结束后上传'), 409
@@ -530,12 +555,20 @@ def delete_meeting(meeting_id):
     """删除会议"""
     recover_stale_recordings()
     meeting = _query_meeting(meeting_id)
-    if meeting.source_type == 'REALTIME' and not meeting.ended_at and not meeting.recording_digest:
-        if meeting.user_id != int(get_jwt_identity()):
-            abort(404)
-        if meeting.status in ('RECORDING', 'TRANSCRIBING'):
-            return jsonify(error='本场会议仍在录音，请先保存录音'), 409
+    if meeting.user_id is not None and meeting.user_id != int(get_jwt_identity()):
+        abort(404)
+    if (meeting.source_type == 'REALTIME' and not meeting.ended_at and not meeting.recording_digest
+            and meeting.status in ('RECORDING', 'TRANSCRIBING')):
+        return jsonify(error='本场会议仍在录音，请先保存录音'), 409
     pk = meeting.id
+    # The FIFO addresses work by integer key. Deleting it during a job can
+    # redirect the result to a new meeting when SQLite recycles that key.
+    if pk in OPEN_STREAM_HANDLERS or offline_queue_busy(meeting_id=pk):
+        return jsonify(error='本场会议仍在处理，请完成后再删除'), 409
+    FolioOfflineRecord.query.filter_by(meeting_id=pk).update({
+        FolioOfflineRecord.meeting_id: None, FolioOfflineRecord.status: STATUS_PENDING,
+        FolioOfflineRecord.synced_at: None, FolioOfflineRecord.error_message: None,
+    }, synchronize_session='fetch')
     db.session.delete(meeting)
     db.session.commit()
     finish_realtime_session(pk)
@@ -673,8 +706,7 @@ def upload_realtime_audio(meeting_id):
     meeting = _owned_meeting(meeting_id)
     if meeting.source_type != 'REALTIME':
         return jsonify(error='仅实时会议支持此上传方式'), 400
-    if 'recordingId' in request.form and request.form['recordingId'] != meeting.recording_id:
-        return jsonify(error='录音与本次会议不符，请下载保留本机录音'), 409
+    _check_recording_id(meeting, request.form)
     files = request.files.getlist('file')
     if not files:
         return jsonify(error='缺少录音文件'), 400
@@ -779,6 +811,7 @@ def start_processing(meeting_id):
     if meeting.status == 'COMPLETED':
         # Summary-only failures must never resubmit a paid ASR job.
         if meeting.summary_status == 'FAILED' and meeting.transcript_segments.first():
+            _check_retry_ready(meeting, 'summary')
             meeting.summary_status = 'GENERATING'
             meeting.error_code = meeting.error_message = None
             db.session.commit()
@@ -787,6 +820,7 @@ def start_processing(meeting_id):
         return jsonify(message='会议已处理', meeting=_meeting_brief_dict(meeting), queued=False)
     if not file_authorized(meeting):
         return jsonify(error='本场未授权整场补转，录音已保留', code='CLOUD_LIVE_INCOMPLETE'), 409
+    _check_retry_ready(meeting, 'offline')
     queued_for_resource, _, _ = _schedule_saved_audio(meeting, retry=True)
     return jsonify({
         'message': '已加入队列，等待前序会议结束后自动处理' if queued_for_resource else '已开始解析',
@@ -840,8 +874,7 @@ def resume_meeting(meeting_id):
         return jsonify(error='请检查已恢复的录音时长'), 400
     with CAPTURE_LOCK:
         meeting = _owned_meeting(meeting_id)
-        if 'recordingId' in payload and payload['recordingId'] != meeting.recording_id:
-            return jsonify(error='缓存与本场会议不符，请下载保留原录音'), 409
+        _check_recording_id(meeting, payload)
         if (meeting.source_type != 'REALTIME' or meeting.ended_at or meeting.recording_digest
                 or meeting.cloud_stream_digest or meeting_has_audio_files(meeting)
                 or meeting.status not in ('CREATED', 'INTERRUPTED', 'PAUSED', 'FAILED', 'TRANSCRIBING', 'RECORDING')):
@@ -849,7 +882,8 @@ def resume_meeting(meeting_id):
         conflict = recording_conflict(meeting.id) or realtime_session_conflict(exclude_meeting_id=meeting.id)
         if conflict:
             return jsonify(error=conflict['message'], **conflict), 409
-        if has_active_realtime_session():
+        if (meeting.id in OPEN_STREAM_HANDLERS or has_active_realtime_session()
+                or (not elapsed and meeting.status == 'RECORDING' and recording_conflict())):
             return jsonify(error='原录音连接仍在使用，请回到原页面或稍后重试', code='CAPTURE_ACTIVE'), 409
 
         # Exclude the wall time spent outside the browser. Never let resumed
@@ -891,6 +925,7 @@ def _close_open_focus(meeting, *, offset_ms=None):
 @_serialize_audio
 def end_meeting(meeting_id):
     meeting = _owned_meeting(meeting_id)
+    _check_recording_id(meeting)
     if meeting.source_type == 'REALTIME':
         # The upload endpoint owns state and enqueue. Late /end and WS cleanup
         # must not mask an ASR error or launch a summary before the transcript.
@@ -926,6 +961,7 @@ def generate_summary(meeting_id):
         return jsonify(error='请等待转写完成后再生成纪要'), 409
     if meeting.summary_status == 'GENERATING':
         return jsonify(message='纪要正在生成', meeting=_meeting_brief_dict(meeting))
+    _check_retry_ready(meeting, 'summary')
     data = request.get_json(silent=True) or {}
     raw_template_id = data.get('summary_template_id') or data.get('summaryTemplateId')
     if raw_template_id:
@@ -961,7 +997,12 @@ def refine_realtime_meeting(meeting_id):
         }), 409
 
     if not file_authorized(meeting):
+        if meeting.status == 'COMPLETED':
+            return jsonify(error='本场已完成转写，实时会议的补转授权不含再次转写'), 409
         return jsonify(error='本场未授权整场补转，录音已保留', code='CLOUD_LIVE_INCOMPLETE'), 409
+    _check_retry_ready(meeting, 'refine')
+    if meeting.recording_id and not meeting_has_audio_files(meeting):
+        return jsonify({'error': '会议尚未上传录音，无法修正'}), 400
     audio_path = resolve_meeting_audio_path(meeting)
     if not audio_path and not (meeting.audio_url or meeting.audio_file_name):
         return jsonify({'error': '会议尚未上传录音，无法修正'}), 400

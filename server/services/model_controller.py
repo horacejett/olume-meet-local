@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import atexit
+from http.client import HTTPConnection, HTTPException
+import json
 import logging
 import os
 import subprocess
@@ -43,6 +45,47 @@ def _port_in_use(port: int) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
+def _worker_ready(port: int, mode: str, *, timeout: float | None = None) -> bool:
+    """Only accept our local worker's schema. Never follow redirects from a busy port."""
+    if timeout is None:
+        timeout = int(os.getenv("MODEL_HEALTH_TIMEOUT_SEC") or "15")
+    client = HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        client.request("GET", "/health")
+        response = client.getresponse()
+        if response.status != 200:
+            return False
+        data = json.loads(response.read(65536))
+        if not isinstance(data, dict) or data.get("status") != "ok":
+            return False
+        if mode == "summary":
+            return data.get("backend") == "transformers"
+        speaker = data.get("speakerEmbedding")
+        streaming = data.get("streaming")
+        if not isinstance(speaker, dict) or speaker.get("status") != "ok" or not isinstance(streaming, dict):
+            return False
+        return streaming.get("status") == "ok" or (mode == "offline" and streaming.get("status") == "disabled")
+    except (OSError, HTTPException, ValueError):
+        return False
+    finally:
+        client.close()
+
+
+def _wait_for_worker(process: subprocess.Popen, port: int, mode: str, timeout: int) -> bool:
+    """Spend one startup budget on binding and model warmup, including first inference."""
+    deadline = time.monotonic() + timeout
+    while process.poll() is None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        if _port_in_use(port):
+            # FunASR initializes its models during the first GET. Repeating a
+            # short request while that load is pending can allocate them twice.
+            return _worker_ready(port, mode, timeout=remaining) and process.poll() is None
+        time.sleep(min(1, remaining))
+    return False
+
+
 def _qwen_api_ready() -> bool:
     from services.qwen_asr_config import ready
     return ready()
@@ -62,11 +105,14 @@ def _stop_child(process: subprocess.Popen | None) -> None:
         pass
 
 
-def _ensure_funasr_service_started(funasr_port: int) -> bool:
+def _ensure_funasr_service_started(funasr_port: int, *, streaming: bool = False) -> bool:
     """确保 FunASR 服务已启动并通过 /health。"""
     global _FUNASR_PROCESS
+    mode = "realtime" if streaming else "offline"
+    wait_max = int(os.getenv("FUNASR_WARMUP_TIMEOUT_SEC") or "300")
     if _port_in_use(funasr_port):
-        return True
+        # A manually launched server also loads FunASR on its first request.
+        return _worker_ready(funasr_port, mode, timeout=wait_max)
     py_bin = _SERVER_DIR / "venv" / "bin" / "python"
     funasr_module = "model_services.funasr_server"
     log_path = _LOG_DIR / "funasr.log"
@@ -81,18 +127,8 @@ def _ensure_funasr_service_started(funasr_port: int) -> bool:
             start_new_session=True,
         )
         _FUNASR_PROCESS = proc
-    wait_max = int(os.getenv("FUNASR_WARMUP_TIMEOUT_SEC", "300"))
-    for _ in range(wait_max):
-        if proc.poll() is not None:
-            break
-        time.sleep(1)
-        try:
-            import urllib.request
-            req = urllib.request.Request(f"http://127.0.0.1:{funasr_port}/health")
-            with urllib.request.urlopen(req, timeout=5) as _:
-                return True
-        except Exception:
-            pass
+    if _wait_for_worker(proc, funasr_port, mode, wait_max):
+        return True
     _stop_child(_FUNASR_PROCESS)
     _FUNASR_PROCESS = None
     return False
@@ -100,8 +136,9 @@ def _ensure_funasr_service_started(funasr_port: int) -> bool:
 
 def _ensure_summary_service_started() -> bool:
     global _SUMMARY_PROCESS
+    wait_max = int(os.getenv("SUMMARY_HEALTH_TIMEOUT_SEC") or "120")
     if _port_in_use(_summary_port()):
-        return True
+        return _worker_ready(_summary_port(), "summary", timeout=wait_max)
     py_bin = _summary_server_python()
     summary_module = "model_services.summary_server"
     log_path = _LOG_DIR / "summary.log"
@@ -116,17 +153,8 @@ def _ensure_summary_service_started() -> bool:
             start_new_session=True,
         )
         _SUMMARY_PROCESS = proc
-    for _ in range(60):
-        if proc.poll() is not None:
-            break
-        time.sleep(1)
-        try:
-            import urllib.request
-            req = urllib.request.Request(f"http://127.0.0.1:{_summary_port()}/health")
-            with urllib.request.urlopen(req, timeout=120) as _:
-                return True
-        except Exception:
-            pass
+    if _wait_for_worker(proc, _summary_port(), "summary", wait_max):
+        return True
     _stop_child(_SUMMARY_PROCESS)
     _SUMMARY_PROCESS = None
     return False
@@ -140,14 +168,12 @@ def _ensure_realtime() -> dict:
         return {"mode": "realtime", "status": "disabled", "error": "实时转写已停用"}
     with _LOCK:
         funasr_port = _funasr_port()
-        if _CURRENT_MODE == "realtime" and _port_in_use(funasr_port):
-            return {"mode": "realtime", "status": "already_running", "funasr": True}
-
-        if not _ensure_funasr_service_started(funasr_port):
-            return {"mode": "realtime", "status": "error", "error": "FunASR 启动超时，实时 ASR 不可用"}
+        running = _CURRENT_MODE == "realtime" and _port_in_use(funasr_port)
+        if not _ensure_funasr_service_started(funasr_port, streaming=True):
+            return {"mode": "realtime", "status": "error", "error": "FunASR 实时模型未就绪，请检查端口和模型服务"}
 
         _CURRENT_MODE = "realtime"
-        return {"mode": "realtime", "status": "ok", "funasr": True}
+        return {"mode": "realtime", "status": "already_running" if running else "ok", "funasr": True}
 
 
 def _ensure_offline() -> dict:
@@ -155,7 +181,7 @@ def _ensure_offline() -> dict:
     global _CURRENT_MODE
     with _LOCK:
         if not _ensure_funasr_service_started(_funasr_port()):
-            return {"mode": "offline", "status": "error", "error": "FunASR 启动超时"}
+            return {"mode": "offline", "status": "error", "error": "FunASR 未就绪，请检查端口和模型服务"}
         _CURRENT_MODE = "offline"
         return {"mode": "offline", "status": "ok", "funasr": True,
                 "summary": _port_in_use(_summary_port()), "qwen_asr": _qwen_api_ready()}
@@ -205,6 +231,9 @@ def _ensure_summary() -> dict:
     global _CURRENT_MODE
     with _LOCK:
         if _port_in_use(_summary_port()):
+            timeout = int(os.getenv("SUMMARY_HEALTH_TIMEOUT_SEC") or "120")
+            if not _worker_ready(_summary_port(), "summary", timeout=timeout):
+                return {"mode": "summary", "status": "error", "error": "总结模型未就绪，请检查端口和模型服务"}
             return {"mode": _CURRENT_MODE or "summary", "status": "already_running", "summary": True}
         vram = _summary_capacity()
         if vram["action"] == "insufficient":
@@ -227,8 +256,8 @@ def _ensure_summary() -> dict:
 def get_status() -> dict:
     """返回当前模型运行状态"""
     with _LOCK:
-        funasr_ok = _port_in_use(_funasr_port())
-        summary_ok = _port_in_use(_summary_port())
+        funasr_ok = _port_in_use(_funasr_port()) and _worker_ready(_funasr_port(), "offline")
+        summary_ok = _port_in_use(_summary_port()) and _worker_ready(_summary_port(), "summary")
         qwen_ok = _qwen_api_ready()
         mode = _CURRENT_MODE
         if funasr_ok and summary_ok and qwen_ok:

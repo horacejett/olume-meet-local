@@ -13,6 +13,10 @@ from services import volcengine, volc_stream
 # Never hold these locks while waiting on the upstream provider.
 _AUDIO_LOCKS = [threading.RLock() for _ in range(128)]
 
+# Protected by audio_lock(pk). Downgrading releases the ASR scheduler slot
+# immediately, but the old handler may still be closing or draining its queue.
+OPEN_STREAM_HANDLERS: set[int] = set()
+
 
 def audio_lock(meeting_id: int):
     return _AUDIO_LOCKS[meeting_id % len(_AUDIO_LOCKS)]
@@ -99,7 +103,10 @@ def can_stream(meeting) -> bool:
 
 def file_authorized(meeting) -> bool:
     # The original grant of legacy cloud meetings was explicitly for file recognition.
-    return not meeting.cloud_realtime_consent or meeting.cloud_file_fallback is True
+    # A live meeting grants a whole-file upload only to repair an incomplete
+    # transcript. A successful stream or fallback exhausts that permission.
+    return (not meeting.cloud_realtime_consent
+            or (meeting.cloud_file_fallback is True and meeting.status != "COMPLETED"))
 
 
 def authorized_audio(meeting) -> str:

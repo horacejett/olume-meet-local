@@ -149,7 +149,7 @@ class MeetingSchedulerTests(unittest.TestCase):
 
         _recover_stale_meeting_jobs(self._db)
 
-        refreshed = Meeting.query.get(meeting.id)
+        refreshed = self._db.session.get(Meeting, meeting.id)
         self.assertEqual(refreshed.status, "FAILED")
         self.assertEqual(refreshed.error_code, QUEUE_ORPHANED_CODE)
         self.assertIsNone(self._task_runner.realtime_creation_conflict())
@@ -262,7 +262,7 @@ class MeetingSchedulerTests(unittest.TestCase):
 
         _archive_ended_realtime_paused_meetings(self._db)
 
-        refreshed = Meeting.query.get(meeting.id)
+        refreshed = self._db.session.get(Meeting, meeting.id)
         self.assertEqual(refreshed.status, "FAILED")
         self.assertEqual(refreshed.error_code, "REALTIME_STALE_EMPTY")
         self.assertIsNone(self._task_runner.realtime_creation_conflict())
@@ -287,7 +287,7 @@ class MeetingSchedulerTests(unittest.TestCase):
 
         _archive_ended_realtime_paused_meetings(self._db)
 
-        refreshed = Meeting.query.get(meeting.id)
+        refreshed = self._db.session.get(Meeting, meeting.id)
         self.assertEqual(refreshed.status, "COMPLETED")
         self.assertIsNone(refreshed.error_code)
 
@@ -310,7 +310,7 @@ class MeetingSchedulerTests(unittest.TestCase):
 
         _recover_stale_meeting_jobs(self._db)
 
-        refreshed = Meeting.query.get(meeting.id)
+        refreshed = self._db.session.get(Meeting, meeting.id)
         self.assertEqual(refreshed.status, "FAILED")
         self.assertEqual(refreshed.error_code, "AUDIO_UPLOAD_INCOMPLETE")
         self.assertEqual(refreshed.error_message, "音频未完整上传")
@@ -347,10 +347,10 @@ class MeetingSchedulerTests(unittest.TestCase):
 
         marked = recover_incomplete_upload_meetings(grace_sec=120)
         self.assertEqual(marked, 1)
-        self.assertEqual(Meeting.query.get(fresh.id).status, "CREATED")
-        self.assertEqual(Meeting.query.get(stale.id).status, "FAILED")
-        self.assertEqual(Meeting.query.get(stale.id).error_message, "音频未完整上传")
-        self.assertEqual(Meeting.query.get(realtime.id).status, "CREATED")
+        self.assertEqual(self._db.session.get(Meeting, fresh.id).status, "CREATED")
+        self.assertEqual(self._db.session.get(Meeting, stale.id).status, "FAILED")
+        self.assertEqual(self._db.session.get(Meeting, stale.id).error_message, "音频未完整上传")
+        self.assertEqual(self._db.session.get(Meeting, realtime.id).status, "CREATED")
 
     def test_startup_marks_stale_summary_generation_failed(self):
         from datetime import timedelta
@@ -376,7 +376,7 @@ class MeetingSchedulerTests(unittest.TestCase):
 
         _recover_stale_meeting_jobs(self._db)
 
-        refreshed = Meeting.query.get(meeting.id)
+        refreshed = self._db.session.get(Meeting, meeting.id)
         self.assertEqual(refreshed.status, "COMPLETED")
         self.assertEqual(refreshed.summary_status, "FAILED")
         self.assertEqual(refreshed.error_code, "SUMMARY_STALE")

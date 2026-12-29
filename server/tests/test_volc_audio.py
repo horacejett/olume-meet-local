@@ -41,8 +41,8 @@ def test_relay_is_private_range_readable_and_deleted_after_use(monkeypatch, tmp_
         with relay.private_audio_url("recording.wav", 60) as url:
             path = urlsplit(url).path
             client = app.test_client()
-            assert client.head(path).status_code == 200
-            ranged = client.get(path, headers={"Range": "bytes=0-2"})
+            assert client.head(path, buffered=True).status_code == 200
+            ranged = client.get(path, headers={"Range": "bytes=0-2"}, buffered=True)
             assert (ranged.status_code, ranged.data, ranged.headers["Cache-Control"]) == (206, b"ID3", "private, no-store")
             assert client.get(path.replace(".mp3", "-changed.mp3")).status_code == 404
             monkeypatch.setenv("VOLC_ASR_ENABLED", "0")

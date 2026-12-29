@@ -46,14 +46,18 @@ export function getRecognitionOptions() {
   return get('/api/meetings/recognition-options')
 }
 
-export function startRecording(meetingId) {
-  if (shouldUseGuestMeetingApi(meetingId)) return rejectNeedAuth()
-  return post(`/api/meetings/${meetingId}/start-recording`, {})
+function recordingIdentity(recordingId) {
+  return recordingId ? { recordingId } : {}
 }
 
-export function recordingHeartbeat(meetingId) {
+export function startRecording(meetingId, recordingId) {
   if (shouldUseGuestMeetingApi(meetingId)) return rejectNeedAuth()
-  return post(`/api/meetings/${meetingId}/recording-heartbeat`, {})
+  return post(`/api/meetings/${meetingId}/start-recording`, recordingIdentity(recordingId))
+}
+
+export function recordingHeartbeat(meetingId, recordingId) {
+  if (shouldUseGuestMeetingApi(meetingId)) return rejectNeedAuth()
+  return post(`/api/meetings/${meetingId}/recording-heartbeat`, recordingIdentity(recordingId))
 }
 
 export function createMeeting(data) {
@@ -111,9 +115,9 @@ export function uploadAudio(meetingId, filePath, durationSec, fileName) {
   return uploadFile(`/api/meetings/${meetingId}/upload-audio`, filePath, 'file', formData)
 }
 
-export function uploadRealtimeAudio(meetingId, filePath, durationSec, fileName) {
+export function uploadRealtimeAudio(meetingId, filePath, durationSec, fileName, recordingId) {
   if (!isAuthenticated()) return rejectNeedAuth('实时录音上传前请先完成手机号授权')
-  const formData = {}
+  const formData = recordingIdentity(recordingId)
   if (durationSec != null) formData.durationSec = String(durationSec)
   if (fileName) formData.fileName = encodeFormFileName(fileName)
   return uploadFile(`/api/meetings/${meetingId}/upload-realtime-audio`, filePath, 'file', formData)
@@ -129,14 +133,14 @@ export function startProcessing(meetingId) {
   return post(`/api/meetings/${meetingId}/start-processing`)
 }
 
-export function resumeMeeting(meetingId) {
+export function resumeMeeting(meetingId, recordingId, elapsedMs = 0) {
   if (shouldUseGuestMeetingApi(meetingId)) return Promise.resolve(resumeGuestMeeting(meetingId))
-  return post(`/api/meetings/${meetingId}/resume`)
+  return post(`/api/meetings/${meetingId}/resume`, { ...recordingIdentity(recordingId), elapsedMs })
 }
 
-export function endMeeting(meetingId) {
+export function endMeeting(meetingId, recordingId) {
   if (shouldUseGuestMeetingApi(meetingId)) return Promise.resolve(endGuestMeeting(meetingId))
-  return post(`/api/meetings/${meetingId}/end`)
+  return post(`/api/meetings/${meetingId}/end`, recordingIdentity(recordingId))
 }
 
 export function generateSummary(meetingId) {

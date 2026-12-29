@@ -136,6 +136,15 @@ function extractErrorMessage(payload, statusCode) {
   return '请求失败'
 }
 
+function unauthorizedError(token, runtimeBase, payload) {
+  // 旧请求的 401 可能晚于另一台盒子或新账号的登录成功响应。
+  if (token === getToken() && runtimeBase === readRuntimeBaseUrl()) resetAuthState()
+  const error = new Error('登录状态已失效，请重新授权')
+  error.statusCode = 401
+  error.payload = payload
+  return error
+}
+
 export function request(options) {
   const { url, method = 'GET', data, header = {}, showLoading = false } = options
 
@@ -171,11 +180,7 @@ export function request(options) {
       success(res) {
         if (showLoading) uni.hideLoading()
         if (res.statusCode === 401) {
-          resetAuthState()
-          const error = new Error('登录状态已失效，请重新授权')
-          error.statusCode = 401
-          error.payload = res.data
-          reject(error)
+          reject(unauthorizedError(token, runtimeBase, res.data))
           return
         }
         if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -277,6 +282,8 @@ export function uploadFile(url, fileSource, name = 'file', formData = {}) {
       success(res) {
         if (res.statusCode >= 200 && res.statusCode < 300) {
           resolve(parseUploadResponse(res.data))
+        } else if (res.statusCode === 401) {
+          reject(unauthorizedError(token, runtimeBase, parseUploadResponse(res.data)))
         } else {
           // 暴露真实的 HTTP 状态码与响应体，便于定位 413（文件过大）/
           // 400（不支持的格式 / 文件名为空，多见于盒子后端旧版）等问题。
@@ -314,9 +321,10 @@ export function resolveApiUrl(path) {
   return `${base}/${value}`
 }
 
-export function buildRealtimeWsUrl(meetingId) {
+export function buildRealtimeWsUrl(meetingId, recordingId) {
   const token = getToken()
-  return `${getWsBaseUrl()}/ws/meetings/${encodeURIComponent(meetingId)}/realtime?token=${encodeURIComponent(token)}`
+  const capture = recordingId ? `&recordingId=${encodeURIComponent(recordingId)}` : ''
+  return `${getWsBaseUrl()}/ws/meetings/${encodeURIComponent(meetingId)}/realtime?token=${encodeURIComponent(token)}${capture}`
 }
 
 export function connectRealtimeSocket(meetingId) {

@@ -147,16 +147,12 @@ fi
 if [[ "${SPLIT_SUMMARY_VENV}" -eq 1 ]]; then
   echo "启用分离模式：ASR/FunASR 与 Summary(transformers) 使用不同虚拟环境"
   echo "安装 ASR/FunASR 依赖到主虚拟环境 ..."
-  "${PIP}" install "qwen-asr[vllm]>=0.0.6" "funasr[all]>=1.0.0"
+  # Match requirements-models.txt. ERes2Net loads modelscope.pipelines on /health.
+  "$PIP" install "qwen-asr[vllm]>=0.0.6" "funasr[all]>=1.0.0" "modelscope[framework]" soundfile
 else
   echo "安装模型相关依赖 (requirements-models.txt) ..."
   "${PIP}" install -r "${SERVER_DIR}/requirements-models.txt"
 fi
-
-echo ""
-echo "可选：使用 ModelScope 预下载模型（国内推荐，避免运行时下载）"
-echo "  pip install -U modelscope"
-"${PIP}" install -U modelscope 2>/dev/null || true
 
 if [[ "${SPLIT_SUMMARY_VENV}" -eq 1 ]]; then
   echo ""
@@ -210,7 +206,7 @@ else
   echo "  - ${SUMMARY_MODEL_ID} (会议总结 LLM)"
   read -r ans
 fi
-if [[ "${ans,,}" == "y" || "${ans,,}" == "yes" ]]; then
+if [[ "$ans" == [Yy] || "$ans" == [Yy][Ee][Ss] ]]; then
   if model_cache_exists "${QWEN_ASR_MODEL_ID}"; then
     echo "检测到 Qwen3-ASR 模型缓存，跳过下载: ${QWEN_ASR_MODEL_ID}"
   else
@@ -251,4 +247,4 @@ else
   echo "FunASR 模型预加载失败，请检查网络或依赖。首次启动服务时仍会尝试自动下载。" >&2
 fi
 echo ""
-echo "安装完成。可执行项目根目录 ./start.sh 启动全部服务（含模型）。"
+echo "安装完成。请按 README.md 分进程启动服务。"

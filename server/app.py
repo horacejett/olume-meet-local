@@ -111,7 +111,11 @@ def create_app(config_name=None):
         from services.meeting_media import valid_playback_token
 
         # Signed path is bound to one meeting and filename, even for byte-range playback.
-        if os.path.normpath(filename).startswith("meetings/"):
+        normalized = os.path.normpath(filename).casefold()
+        if normalized.startswith("voiceprints/"):
+            # Enrollment samples are server-side inputs, never public assets.
+            abort(404)
+        if normalized.startswith("meetings/"):
             if not valid_playback_token(filename, request.args.get("play", "")):
                 abort(404)
             response = send_from_directory(app.config["UPLOAD_DIR"], filename)

@@ -255,7 +255,7 @@ def update_meeting_transcript_highlights(meeting_id: int) -> None:
     )
     ranges: list[tuple[int, int | None]] = []
     for seg in segments:
-        start_ms = int(seg.start_offset_ms or seg.raw_start_offset_ms or 0)
+        start_ms = seg.effective_start_ms
         end_ms = seg.end_offset_ms if seg.end_offset_ms is not None else seg.raw_end_offset_ms
         ranges.append((start_ms, int(end_ms) if end_ms is not None else None))
 
@@ -327,7 +327,10 @@ def resolve_pending_focus_segments(meeting) -> None:
     if not focus_segments:
         return
 
-    audio_source = _resolve_audio_source(meeting)
+    # Cloud utterances already have timestamps. Calling the local audio
+    # reconciler here would boot FunASR even on a cloud-only installation.
+    cloud = meeting.recognition_engine == "volcengine"
+    audio_source = None if cloud else _resolve_audio_source(meeting)
     for idx, seg in enumerate(focus_segments):
         raw_end_ms = _focus_raw_end(seg)
         if raw_end_ms is None:
@@ -357,8 +360,11 @@ def resolve_pending_focus_segments(meeting) -> None:
                 logger.warning("uploaded-audio focus boundary reconciliation failed meeting=%s segment=%s: %s", meeting.id, seg.segment_code, exc)
 
         if resolved is None:
+            # A cloud utterance can already be split exactly at the marker.
+            # Exclude adjacent speech and preserve a marker in a silent gap.
+            rows = _slice_rows(transcript_rows, _focus_raw_start(seg), raw_end_ms) if cloud else transcript_rows
             start_ms, end_ms = _resolve_bounds_from_rows(
-                transcript_rows,
+                rows,
                 _focus_raw_start(seg),
                 raw_end_ms,
                 previous_raw_end_ms=prev_raw_end_ms,

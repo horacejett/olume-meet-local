@@ -9,13 +9,13 @@ import InterruptedPage from './pages/InterruptedPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import VoiceprintPage from './pages/VoiceprintPage'
-import { authApi } from './services/api'
+import { authApi, isRecordingPath } from './services/api'
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const token = localStorage.getItem('token')
   const location = useLocation()
   if (!token) return <Navigate to="/login" replace />
-  const showLogout = location.pathname !== '/transcript'
+  const showLogout = !isRecordingPath(location.pathname)
   return (
     <>
       {showLogout && (

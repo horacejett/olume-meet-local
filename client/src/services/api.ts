@@ -13,12 +13,18 @@ const api = axios.create({
   },
 })
 
-export function buildRealtimeWsUrl(meetingId: string, token: string) {
+export function buildRealtimeWsUrl(meetingId: string, token: string, recordingId?: string) {
   const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
   const base =
     wsBaseUrl ||
     `${protocol}://${window.location.host}`
-  return `${base}/ws/meetings/${encodeURIComponent(meetingId)}/realtime?token=${encodeURIComponent(token)}`
+  const binding = recordingId ? `&recordingId=${encodeURIComponent(recordingId)}` : ''
+  return `${base}/ws/meetings/${encodeURIComponent(meetingId)}/realtime?token=${encodeURIComponent(token)}${binding}`
+}
+
+// React Router matches this route case-insensitively and accepts trailing slashes.
+export function isRecordingPath(pathname: string) {
+  return /^\/transcript\/*$/i.test(pathname)
 }
 
 // 请求拦截器 - 添加 JWT Token
@@ -35,10 +41,13 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
+      // An old request may finish after the user has logged back in in another tab.
+      const token = localStorage.getItem('token')
+      if (token && error.config?.headers?.Authorization !== 'Bearer ' + token) return Promise.reject(error)
       localStorage.removeItem('token')
       localStorage.removeItem('user')
       // Do not navigate away from a recording or a failed upload. The user may still download it.
-      if (window.location.pathname !== '/transcript') window.location.href = '/login'
+      if (!isRecordingPath(window.location.pathname)) window.location.href = '/login'
     }
     return Promise.reject(error)
   }
@@ -268,11 +277,11 @@ export const meetingApi = {
     const { data } = await api.get<RecognitionOptions>('/meetings/recognition-options', { timeout: 10000 })
     return data
   },
-  async recordingHeartbeat(meetingId: string) {
-    await api.post(`/meetings/${meetingId}/recording-heartbeat`, {}, { timeout: 10000 })
+  async recordingHeartbeat(meetingId: string, recordingId?: string) {
+    await api.post(`/meetings/${meetingId}/recording-heartbeat`, { recordingId }, { timeout: 10000 })
   },
-  async startRecording(meetingId: string) {
-    const { data } = await api.post<{ meeting: Meeting }>(`/meetings/${meetingId}/start-recording`, {}, { timeout: 10000 })
+  async startRecording(meetingId: string, recordingId?: string) {
+    const { data } = await api.post<{ meeting: Meeting }>(`/meetings/${meetingId}/start-recording`, { recordingId }, { timeout: 10000 })
     return data
   },
   async list(params?: {
@@ -359,8 +368,8 @@ export const meetingApi = {
     const { data } = await api.post<{ message: string; meeting: Meeting; queued?: boolean }>(`/meetings/${meetingId}/start-processing`)
     return data
   },
-  async end(meetingId: string) {
-    const { data } = await api.post<{ message: string; meeting: Meeting; queued?: boolean }>(`/meetings/${meetingId}/end`)
+  async end(meetingId: string, recordingId?: string) {
+    const { data } = await api.post<{ message: string; meeting: Meeting; queued?: boolean }>(`/meetings/${meetingId}/end`, { recordingId })
     return data
   },
   async resume(meetingId: string, elapsedMs: number, recordingId?: string) {

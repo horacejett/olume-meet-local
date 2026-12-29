@@ -103,8 +103,11 @@ def asr_offline():
         try:
             timeout = int(os.getenv("LOCAL_OFFLINE_ASR_TIMEOUT_SEC") or os.getenv("LOCAL_MODEL_TIMEOUT_SEC") or "600")
             data = _local_call(endpoint, payload, timeout=timeout)
-            segments = data.get("segments") or data.get("data") or data.get("results")
-            if isinstance(segments, list):
+            # A silent health sample can legitimately produce an empty list.
+            # Preserve the old priority for non-empty aliases, but reject errors.
+            lists = [data[key] for key in ("segments", "data", "results") if isinstance(data.get(key), list)]
+            if lists and not data.get("error"):
+                segments = next((rows for rows in lists if rows), [])
                 return jsonify({"segments": segments, "provider": "local", "is_mock": False})
             _log_err("/asr/offline", endpoint, Exception(data.get("error") or "格式异常"))
         except Exception as e:

@@ -128,7 +128,9 @@ function transcriptSpeakerKey(item: Transcript) {
 
 export default function RealtimePage() {
   const [params] = useSearchParams()
-  const meetingId = params.get('meetingId') || ''
+  // Match the server's numeric aliases before selecting the tab lock or local backup.
+  const pk = /^(?:m_)?(\d{1,18})$/.exec(params.get('meetingId')?.trim() || '')?.[1]
+  const meetingId = pk ? 'm_' + pk.replace(/^0+(?=\d)/, '') : ''
   // Router history may change only the query. Never carry a previous meeting's audio into another.
   return <RecordingSession key={params.toString()} meetingId={meetingId} recoveryRequested={params.get('recover') === '1'} />
 }
@@ -183,7 +185,7 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
   const meetingClockMsRef = useRef(0)
   const liveSessionRef = useRef<ReturnType<typeof createLiveAudioSession> | null>(null)
   const mediaStreamRef = useRef<MediaStream | null>(null)
-  const recorderRef = useRef<MediaRecorder | null>(null)
+  const recorderRef = useRef<{ recorder: MediaRecorder; stopped: Promise<void> } | null>(null)
   const blocker = useBlocker(() => !savedRef.current &&
     Boolean(recorderRef.current || (unsavedAudio && !recovered) || savingRef.current))
   const closingWsRef = useRef(false)
@@ -507,8 +509,8 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
     closingWsRef.current = true
     clearFocusAckTimeout()
     setFocusActionPending('')
-    const recorder = recorderRef.current
-    if (recorder) {
+    const capture = recorderRef.current
+    if (capture) {
       elapsedRef.current = getSessionElapsedMs()
       meetingClockMsRef.current = getMeetingClockMs()
       meetingReadyWallTimeRef.current = null
@@ -520,36 +522,16 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
     mediaStreamRef.current = null
 
     const stopPromise = (async () => {
-      const recordedBlob = await new Promise<Blob | null>((resolve) => {
-        const finalize = () => {
-          const mimeType =
-            recordingMimeTypeRef.current ||
-            recorder?.mimeType ||
-            recordedChunksRef.current[0]?.type ||
-            'audio/webm'
-          const blob =
-            recordedChunksRef.current.length > 0
-              ? new Blob(recordedChunksRef.current, { type: mimeType })
-              : null
-          resolve(blob && blob.size > 0 ? blob : null)
-        }
-        if (recorder && recorder.state !== 'inactive') {
-          recorder.addEventListener(
-            'stop',
-            () => {
-              window.setTimeout(finalize, 0)
-            },
-            { once: true },
-          )
-          try {
-            recorder.stop()
-          } catch {
-            finalize()
-          }
-        } else {
-          finalize()
-        }
-      })
+      if (capture) {
+        // On a recorder error, state becomes inactive before the final dataavailable and stop.
+        try {
+          if (capture.recorder.state !== 'inactive') capture.recorder.stop()
+          await capture.stopped
+        } catch { /* Save the available chunks if the browser rejects stop(). */ }
+      }
+      const recordedBlob = capture && recordedChunksRef.current.length
+        ? new Blob(recordedChunksRef.current, { type: recordingMimeTypeRef.current })
+        : null
       mediaStream?.getTracks().forEach((track) => track.stop())
       if (noiseGateTimerRef.current != null) {
         window.clearInterval(noiseGateTimerRef.current)
@@ -578,10 +560,18 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
 
   async function interruptRecording(reason: string) {
     if (closingWsRef.current) return
-    const blob = await stopAudioStreaming()
-    if (blob?.size) setRecordings(previous => [...previous, blob])
-    setAudioStatus('error')
-    setError(reason)
+    // Keep navigation and saving prior segments blocked while waiting for the final packet and WS.
+    savingRef.current = true
+    setIsLeaving(true)
+    try {
+      const blob = await stopAudioStreaming()
+      if (blob?.size) setRecordings(previous => [...previous, blob])
+    } finally {
+      setAudioStatus('error')
+      setError(reason)
+      setIsLeaving(false)
+      savingRef.current = false
+    }
   }
 
   function fallBackToRecording(id: string, ws: WebSocket | null) {
@@ -593,13 +583,13 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
     setMode('recording')
     setLiveDraftChunks([])
     setError('实时转写已中断，录音仍在继续。')
-    fallbackRef.current = meetingApi.startRecording(id).catch(() => {
+    fallbackRef.current = meetingApi.startRecording(id, recordingIdRef.current).catch(() => {
       if (!closingWsRef.current) setConnectionWarning('暂时无法同步录音状态，录音仍保留在本机。')
     })
   }
 
   function openLiveTranscription(id: string, token: string, isCloud: boolean) {
-    const wsUrl = buildRealtimeWsUrl(id, token)
+    const wsUrl = buildRealtimeWsUrl(id, token, recordingIdRef.current)
     const ws = new WebSocket(wsUrl)
     const format = isCloud ? recordingExtension(recordingMimeTypeRef.current) : undefined
     const session = createLiveAudioSession(ws, recordedChunksRef.current, id, format)
@@ -812,6 +802,15 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
     return destination.stream
   }
 
+  function sameRecordingAccount() {
+    // localStorage is shared by tabs. A login can change during detail loading,
+    // IndexedDB recovery or the microphone permission prompt.
+    if (recordingKey(meetingId) === lockKey) return true
+    setAudioStatus('error')
+    setError('登录账号已切换，请使用原账号重新进入会议。')
+    return false
+  }
+
   async function startAudioStreaming(
     id: string, live: boolean, isCloud: boolean, cancelled: () => boolean, resumeOffsetMs?: number,
   ) {
@@ -845,7 +844,7 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
           sampleRate: 16000,
         },
       })
-      if (cancelled()) {
+      if (cancelled() || !sameRecordingAccount()) {
         stream.getTracks().forEach(track => track.stop())
         return
       }
@@ -862,10 +861,13 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
         : { audioBitsPerSecond: 128000 }
       const recorder = new MediaRecorder(recordStream, recorderOptions)
       if (!live && resumeOffsetMs === undefined) {
-        await meetingApi.startRecording(id)
+        await meetingApi.startRecording(id, recordingIdRef.current)
         if (cancelled()) return
+        if (!sameRecordingAccount()) {
+          await stopAudioStreaming()
+          return
+        }
       }
-      recorderRef.current = recorder
       recordingMimeTypeRef.current = recorder.mimeType || mimeType || 'audio/webm'
       const segment = nextSegmentRef.current
       const key = backupKeyRef.current
@@ -884,7 +886,14 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
       stream.getAudioTracks().forEach(track => {
         track.onended = () => void interruptRecording('麦克风已断开，录音已停止。')
       })
+      const stopped = new Promise<void>(resolve => {
+        recorder.addEventListener('stop', () => {
+          window.setTimeout(resolve, 0)
+          if (!closingWsRef.current) void interruptRecording('录音意外停止，请保存已有录音。')
+        }, { once: true })
+      })
       recorder.start(live ? (isCloud ? 400 : 2000) : 1000)
+      recorderRef.current = { recorder, stopped }
       nextSegmentRef.current++
       sessionStartRef.current = Date.now()
       sessionBaseOffsetMsRef.current = resumeOffsetMs ?? 0
@@ -914,12 +923,13 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
 
   async function resumeRecording() {
     if (!meetingId || readOnly || !recovered || cannotResume || resumingRef.current || savingRef.current) return
+    if (!sameRecordingAccount()) return
     resumingRef.current = true
     setResuming(true)
     setError('')
     try {
       const { meeting } = await meetingApi.resume(meetingId, elapsedRef.current, recordingIdRef.current)
-      if (!activePageRef.current) return
+      if (!activePageRef.current || !sameRecordingAccount()) return
       if (meeting.isOwner === false || meeting.cloudStreamFinalized || hasFinishedRecording(meeting) ||
           (recordingIdRef.current && meeting.recordingId !== recordingIdRef.current)) {
         setStreamFinalized(true)
@@ -972,7 +982,7 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
         return
       }
       await uploadRecordedAudio(audio)
-      await meetingApi.end(meetingId)
+      await meetingApi.end(meetingId, recordingIdRef.current)
       await clearRecording(backupKeyRef.current).catch(() => undefined)
       savedRef.current = true
       setRecordings([])
@@ -1022,7 +1032,7 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
       setError('')
       try {
         const detail = await meetingApi.detail(meetingId)
-        if (cancelled) return
+        if (cancelled || !sameRecordingAccount()) return
         setMeetingTitle(detail.title || '实时会议')
         setMeetingStartedAt(detail.startedAt || detail.createdAt || null)
         if (hasFinishedRecording(detail)) {
@@ -1043,7 +1053,7 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
           return
         }
         setStreamFinalized(Boolean(detail.cloudStreamFinalized))
-        recordingIdRef.current = detail.recordingId
+        recordingIdRef.current = detail.recordingId || undefined
         backupKeyRef.current = recordingKey(meetingId, detail.recordingId)
         const resumeRequired = recoveryRequested || needsRecovery(detail) ||
           Boolean(detail.transcripts?.length || detail.focusSegments?.length)
@@ -1059,7 +1069,7 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
           }
           setBackupWarning(true)
         }
-        if (cancelled) return
+        if (cancelled || !sameRecordingAccount()) return
         if (backup || resumeRequired) {
           setRecovered(true)
           setRecordings(backup?.recordings || [])
@@ -1080,7 +1090,14 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
       }
     }
     let release: (() => void) | undefined
-    if (navigator.locks && lockKey) {
+    // StrictMode replays effects before handing control back to the browser. Only
+    // the surviving mount should request the lock, or it can conflict with itself.
+    queueMicrotask(() => {
+      if (cancelled) return
+      if (!navigator.locks || !lockKey) {
+        void load()
+        return
+      }
       void navigator.locks.request(lockKey, { ifAvailable: true }, async lock => {
         if (cancelled) return
         if (!lock) {
@@ -1089,12 +1106,12 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
           return
         }
         const done = new Promise<void>(resolve => { release = resolve })
-        await load()
+        // A permission prompt can remain unanswered after navigation. Cleanup
+        // releases the lock independently and load() discards any late stream.
+        void load()
         await done
       }).catch(() => setError('无法锁定本场录音，请关闭其他录音窗口后重试。'))
-    } else {
-      void load()
-    }
+    })
     return () => {
       cancelled = true
       activePageRef.current = false
@@ -1133,7 +1150,7 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
     if (!meetingId || mode !== 'recording' || audioStatus !== 'ready') return
     const timer = window.setInterval(async () => {
       try {
-        await meetingApi.recordingHeartbeat(meetingId)
+        await meetingApi.recordingHeartbeat(meetingId, recordingIdRef.current)
         setConnectionWarning('')
       } catch {
         setConnectionWarning('暂时无法同步录音状态，录音仍保留在本机。')

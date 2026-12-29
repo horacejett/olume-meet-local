@@ -32,9 +32,7 @@
 <script setup>
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { getMeeting, resumeMeeting } from '@/api/meeting'
-import { recordsWithoutStreaming } from '@/utils/recognition'
-import { readRecording, recordingKey } from '@/utils/recordingRecovery'
+import { getMeeting } from '@/api/meeting'
 
 const INTERRUPT_ACTION_KEY = 'meeting_interrupt_action'
 
@@ -81,10 +79,7 @@ async function resumeCurrent() {
     return
   }
   try {
-    const detail = await getMeeting(meetingId.value)
-    if (!recordsWithoutStreaming(detail) && !readRecording(recordingKey(meetingId.value))) {
-      await resumeMeeting(meetingId.value)
-    }
+    // 录音页统一核对归属和待保存文件后再决定是否续接。
     uni.redirectTo({ url: `/pages/meeting/recording?id=${encodeURIComponent(meetingId.value)}` })
   } catch (e) {
     errorMsg.value = e.message || '恢复失败，请重试'

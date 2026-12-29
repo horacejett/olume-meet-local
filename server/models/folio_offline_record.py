@@ -51,14 +51,16 @@ class FolioOfflineRecord(db.Model):
     )
 
     def to_dict(self):
+        # Existing installations can have orphaned links from deleted meetings.
+        linked = self.meeting if self.meeting and self.meeting.user_id == self.user_id else None
         return {
             'id': f'fr_{self.id}',
             'deviceId': self.device_id,
             'fileName': self.folio_file_name,
             'fileSize': int(self.file_size or 0),
             'fileIndex': int(self.file_index or 0),
-            'meetingId': f'm_{self.meeting_id}' if self.meeting_id else None,
-            'meetingTitle': self.meeting.title if self.meeting else None,
+            'meetingId': f'm_{linked.id}' if linked else None,
+            'meetingTitle': linked.title if linked else None,
             'status': self.status,
             'errorMessage': self.error_message,
             'syncedAt': self.synced_at.isoformat() if self.synced_at else None,

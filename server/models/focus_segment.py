@@ -24,8 +24,13 @@ class FocusSegment(db.Model):
 
     meeting = db.relationship('Meeting', backref=db.backref('focus_segments', lazy='dynamic', cascade='all, delete-orphan'))
 
+    @property
+    def effective_start_ms(self):
+        # A segment starting at the very first sample has a valid zero offset.
+        return int(self.start_offset_ms if self.start_offset_ms is not None else (self.raw_start_offset_ms or 0))
+
     def to_dict(self):
-        effective_start_ms = int(self.start_offset_ms or self.raw_start_offset_ms or 0)
+        effective_start_ms = self.effective_start_ms
         effective_end_ms = (
             int(self.end_offset_ms)
             if self.end_offset_ms is not None
@@ -36,7 +41,7 @@ class FocusSegment(db.Model):
             'meetingId': f'm_{self.meeting_id}',
             'startOffsetMs': effective_start_ms,
             'endOffsetMs': effective_end_ms,
-            'rawStartOffsetMs': int(self.raw_start_offset_ms or effective_start_ms),
+            'rawStartOffsetMs': int(self.raw_start_offset_ms if self.raw_start_offset_ms is not None else effective_start_ms),
             'rawEndOffsetMs': int(self.raw_end_offset_ms) if self.raw_end_offset_ms is not None else effective_end_ms,
             'startClockHm': self.start_clock_hm,
             'endReason': self.end_reason,

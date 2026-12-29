@@ -9,7 +9,7 @@ import {
   recognitionDefaults, recognitionPayload, recognitionReady, recordsWithoutStreaming,
   selectRecognitionEngine, setRealtimeTranscription,
 } from '../src/utils/recognition.js'
-import { buildMeetingTarget, meetingMatchesTab } from '../src/utils/meeting.js'
+import { buildMeetingTarget, mapMeetingCard, meetingMatchesTab } from '../src/utils/meeting.js'
 
 test('local streaming honors both the box policy and the per-meeting switch', () => {
   const choice = recognitionDefaults({ realtimeAllowed: true, realtimeDefault: true })
@@ -49,6 +49,10 @@ const pageSource = (await readFile(new URL('../src/pages/meeting/recording.vue',
   .replace(/^import [\s\S]*? from '[^']+'\n/gm, '')
   .replace('export default {', 'const page = {')
 
+const recoverySource = (await readFile(new URL('../src/utils/recordingRecovery.js', import.meta.url), 'utf8'))
+  .replace(/^import .*$/gm, '')
+  .replace(/^export /gm, '')
+
 function harness(detail = { realtimeTranscription: false }) {
   const events = []
   const storage = new Map()
@@ -81,6 +85,7 @@ function harness(detail = { realtimeTranscription: false }) {
     clearTimeout(id) { deadlines.delete(id) },
     wx: { env: { USER_DATA_PATH: 'wxfile://usr' }, getFileSystemManager: () => fs },
     uni: {
+      getStorageSync: (key) => storage.get(key),
       setStorageSync: (key, value) => storage.set(key, value),
       removeStorageSync: (key) => storage.delete(key),
       redirectTo: () => events.push('detail'),
@@ -99,8 +104,10 @@ function harness(detail = { realtimeTranscription: false }) {
       },
     },
     getMeetingDetail: async () => detail,
-    recordingKey: () => 'box:user:m_1',
-    readRecording: (key) => storage.get(key),
+    mapMeetingCard,
+    getStoredUser: () => ({ id: 'user' }),
+    getBaseUrl: () => 'box',
+    isAuthenticated: () => true,
     startRecording: async () => events.push('register'),
     recordingHeartbeat: async () => events.push('renew'),
     uploadRealtimeAudio: async () => events.push('upload'),
@@ -120,6 +127,7 @@ function harness(detail = { realtimeTranscription: false }) {
       on() {}, off() {},
     },
   }
+  vm.runInNewContext(recoverySource, ctx)
   const page = vm.runInNewContext(pageSource + '\npage', ctx)
   function instance() {
     const app = Object.assign(page.data(), page.methods, { meetingId: 'm_1' })
@@ -260,7 +268,7 @@ test('pending recordings cannot be uploaded to a different account or box', asyn
   await app.initSession()
   await app.handleStartRecording()
   app.handleFolioAudioChunk(new ArrayBuffer(800))
-  ctx.recordingKey = () => 'other:user:m_1'
+  ctx.getBaseUrl = () => 'other'
   await app.finalizeMeetingAndLeave()
   assert.equal(storage.size, 1)
   assert.equal(app.savePending, true)
@@ -610,4 +618,210 @@ test('an incomplete stream without file authorization keeps the draft and refres
   await app.refreshAudio()
   app.togglePlay()
   assert.deepEqual(events, ['converted.mp3'])
+})
+
+test('pending files follow the recording UUID, never a reused numeric meeting id', async () => {
+  const row = { id: 'm_1', sourceType: 'REALTIME', status: 'CREATED', realtimeTranscription: false }
+  const { ctx, instance, storage } = harness({ ...row, recordingId: 'new' })
+  const pending = { filePath: 'wxfile://usr/folio_m_1_1.wav', uploaded: true }
+  storage.set('folio-recording:box:user:m_1', pending)
+  storage.set(ctx.recordingKey('m_1', 'old'), pending)
+  assert.equal(ctx.mapRecordingCard(row).hasPendingRecording, true)
+  assert.equal(ctx.mapRecordingCard({ ...row, recordingId: 'old' }).hasPendingRecording, true)
+  assert.ok(!ctx.mapRecordingCard({ ...row, recordingId: 'new' }).hasPendingRecording)
+  assert.ok(!ctx.mapRecordingCard({ ...row, isOwner: false }).hasPendingRecording)
+  const app = instance()
+  await app.initSession()
+  assert.equal(app.savePending, false)
+  await app.handleStartRecording()
+  app.handleFolioAudioChunk(packet(7))
+  await app.flushAudioWrites()
+  const restored = instance()
+  await restored.initSession()
+  assert.equal(restored.savePending, true)
+  let sentId
+  ctx.uploadRealtimeAudio = async (...args) => { sentId = args[4] }
+  await restored.retrySave()
+  assert.equal(sentId, 'new')
+  assert.equal(storage.size, 2)
+})
+
+test('shared meetings and finalized streams without a matching file never prepare Folio or a websocket', async () => {
+  for (const patch of [{ isOwner: false }, { cloudStreamFinalized: true }]) {
+    const row = { ...liveMeeting, id: 'm_1', status: 'TRANSCRIBING', sourceType: 'REALTIME', ...patch }
+    assert.match(buildMeetingTarget(row), /detail/)
+    const { events, instance } = harness(row)
+    const app = instance()
+    await app.initSession()
+    await app.handleStartRecording()
+    assert.equal(app.folioBound, false)
+    assert.deepEqual(events, ['detail'])
+  }
+})
+
+test('switching accounts while loading meeting details cannot attach the other account’s capture', async () => {
+  const { ctx, events, instance } = harness({ ...liveMeeting, recordingId: 'abc' })
+  const app = instance()
+  const loading = app.initSession()
+  ctx.getStoredUser = () => ({ id: 'second' })
+  await loading
+  await app.handleStartRecording()
+  assert.equal(app.sessionReady, false)
+  assert.deepEqual(events, [])
+})
+
+test('manual Folio reconnection reuses an active websocket without calling resume', async () => {
+  const { ctx, instance, events, socket } = harness(liveMeeting)
+  const app = instance()
+  ctx.resumeMeeting = async () => { events.push('resume'); throw new Error('CAPTURE_ACTIVE') }
+  await app.initSession()
+  await app.handleStartRecording()
+  socket.open()
+  message(socket, 'ready')
+  app.bleState.connected = false
+  await app.pauseCaptureForInterrupt()
+  app.bleState.connected = true
+  await app.resumeAfterInterrupt()
+  assert.equal(app.isRecording, true)
+  assert.deepEqual(events, ['capture', 'ws', 'send', 'capture'])
+})
+
+test('an active remote websocket prevents this page from claiming the microphone or downgrading the session', async () => {
+  const { ctx, events, instance } = harness({ ...liveMeeting, recordingId: 'abc', status: 'TRANSCRIBING' })
+  ctx.resumeMeeting = async (id, recordingId) => {
+    events.push(['resume', id, recordingId])
+    throw new Error('原录音连接仍在使用')
+  }
+  const app = instance()
+  await app.initSession()
+  await app.handleStartRecording()
+  assert.match(app.errorMsg, /原录音连接/)
+  assert.equal(app.folioBound, false)
+  assert.deepEqual(events, [['resume', 'm_1', 'abc']])
+})
+
+test('a late device start acknowledgement cannot restart capture after disconnect or unload', async () => {
+  for (const unload of [false, true]) {
+    const { ctx, instance, events } = harness(liveMeeting)
+    const app = instance()
+    await app.initSession()
+    let ack
+    ctx.folioBleManager.startRealtimeRecording = () => new Promise(resolve => { ack = resolve })
+    const pending = app.handleStartRecording()
+    if (unload) app.cleanup()
+    else app.folioHandlers.stateChange({ connected: false })
+    ack()
+    await pending
+    assert.equal(app.isRecording, false)
+    assert.equal(app.sessionClockStarted, false)
+    assert.equal(events.includes('ws'), false)
+  }
+})
+
+test('a failed local checkpoint read must not allow new audio to overwrite pending audio', async () => {
+  const { ctx, instance, events } = harness()
+  ctx.uni.getStorageSync = () => { throw new Error('storage unavailable') }
+  const app = instance()
+  await app.initSession()
+  await app.handleStartRecording()
+  assert.match(app.errorMsg, /读取本机录音/)
+  assert.equal(app.folioBound, false)
+  assert.deepEqual(events, [])
+})
+
+test('interrupted meetings use the mode returned by resume, even if cloud live was previously allowed', async () => {
+  const detail = { ...liveMeeting, status: 'INTERRUPTED', recordingId: 'r1' }
+  const { instance, events, ctx } = harness(detail)
+  ctx.resumeMeeting = async (...args) => {
+    events.push(args)
+    return { meeting: { ...detail, status: 'RECORDING', realtimeTranscription: false } }
+  }
+  const app = instance()
+  await app.initSession()
+  await app.handleStartRecording()
+  assert.equal(app.recordOnly, true)
+  assert.deepEqual(events, [['m_1', 'r1', 0], 'register', 'capture'])
+})
+
+test('account changes during BLE initialization prevent opening a websocket for the new user', async () => {
+  const { ctx, instance, events } = harness({ realtimeTranscription: true })
+  ctx.folioBleManager.ensureReady = async () => { ctx.getStoredUser = () => ({ id: 'new' }) }
+  const app = instance()
+  await app.initSession()
+  assert.equal(app.sessionReady, false)
+  assert.deepEqual(events, [])
+})
+
+test('conflict on initial websocket admission does not end the other client’s live session via start-recording', async () => {
+  const { socket, instance, events } = harness({ realtimeTranscription: true })
+  const app = instance()
+  await app.initSession()
+  socket.open()
+  socket.message({ data: JSON.stringify({ type: 'error', code: 'MEETING_IN_PROGRESS', message: '已有会议进行中' }) })
+  socket.close()
+  await app.handleStartRecording()
+  assert.equal(app.isRecording, false)
+  assert.equal(events.includes('register'), false)
+  assert.match(app.errorMsg, /已有会议进行中/)
+})
+
+test('late admission conflict keeps Folio audio local until the active session is released', async () => {
+  const { ctx, socket, instance, events, storage, timers } = harness({ ...liveMeeting, recordingId: 'r1' })
+  const app = instance()
+  await app.initSession()
+  await app.handleStartRecording()
+  socket.open()
+  app.handleFolioAudioChunk(new ArrayBuffer(48000))
+  socket.message({ data: JSON.stringify({ type: 'error', code: 'MEETING_IN_PROGRESS', message: '已有会议进行中' }) })
+  assert.equal(timers.has(45000), false)
+  assert.equal(app.isRecording, true)
+  ctx.resumeMeeting = async () => { throw new Error('原录音连接仍在使用') }
+  await app.finalizeMeetingAndLeave()
+  assert.equal(events.includes('register'), false)
+  assert.equal(events.includes('upload'), false)
+  assert.equal(storage.size, 1)
+  const restored = instance()
+  await restored.initSession()
+  await restored.retrySave()
+  assert.equal(events.includes('upload'), false)
+  ctx.resumeMeeting = async (...args) => { events.push(args) }
+  await restored.retrySave()
+  assert.deepEqual(events.slice(-5), [['m_1', 'r1', 1500], 'upload', 'end', 'unlink', 'detail'])
+  assert.equal(storage.size, 0)
+})
+
+test('a fresh page with no local samples honors a recording lease conflict and can retry after release', async () => {
+  const detail = { recordingId: 'r1', status: 'RECORDING', realtimeTranscription: false }
+  const { ctx, events, instance } = harness(detail)
+  ctx.resumeMeeting = async (...args) => {
+    events.push(args)
+    throw Object.assign(new Error('原录音仍在进行'), { statusCode: 409 })
+  }
+  const app = instance()
+  await app.initSession()
+  await app.handleStartRecording()
+  assert.deepEqual(events, [['m_1', 'r1', 0]])
+  assert.equal(app.folioBound, false)
+  assert.match(app.errorMsg, /原录音仍在进行/)
+  ctx.resumeMeeting = async () => ({ meeting: detail })
+  await app.initSession()
+  assert.equal(app.sessionReady, true)
+  assert.equal(app.isRecording, false)
+})
+
+test('a delayed close from a denied socket cannot downgrade the successful retry', async () => {
+  const { instance, socket, events } = harness({ status: 'CREATED', realtimeTranscription: true })
+  const app = instance()
+  await app.initSession()
+  const stale = { ...socket }
+  stale.message({ data: JSON.stringify({ type: 'error', code: 'MEETING_IN_PROGRESS' }) })
+  await app.initSession()
+  socket.open()
+  stale.open()
+  stale.close()
+  await app.handleStartRecording()
+  assert.equal(app.recordOnly, false)
+  assert.equal(app.isRecording, true)
+  assert.deepEqual(socket.sent, ['start'])
+  assert.equal(events.includes('register'), false)
 })

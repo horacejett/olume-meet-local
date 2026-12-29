@@ -145,7 +145,7 @@ npm --prefix client run dev -- --host 127.0.0.1 --port 5173 --strictPort
 
 导入时网页构建成功，网页端 10 项、小程序端 21 项测试通过。使用临时 SQLite 库实测了前端代理、注册、登录、创建和查询会议。未运行 GPU 模型、真机录音或管理后台。
 
-在仓库根目录运行以下命令复测。后端用 pytest 加载 tests/conftest.py，固定使用内存数据库和临时上传目录。
+在仓库根目录运行以下命令复测。后端用 pytest 加载 tests/conftest.py，默认使用内存数据库和临时上传目录。跨进程恢复测试另外使用临时 SQLite 文件。
 
 ```bash
 npm --prefix client test

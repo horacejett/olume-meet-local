@@ -165,6 +165,9 @@ export function meetingNeedsPassword(row) {
 
 export function buildMeetingTarget(row) {
   const meetingId = encodeURIComponent(String(row.id))
+  if (row.isOwner === false || (row.cloudStreamFinalized && !row.hasPendingRecording)) {
+    return `/pages/meeting/detail?id=${meetingId}`
+  }
   const active = ['CREATED', 'RECORDING', 'PAUSED', 'TRANSCRIBING'].includes(row.status)
   const capturing = active && !row.audioUrl && !row.endedAt && !row.audioFiles?.length
   if (row.sourceType === 'REALTIME' && (row.hasPendingRecording || capturing)) {

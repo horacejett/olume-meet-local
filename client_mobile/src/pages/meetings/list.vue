@@ -88,7 +88,7 @@
               </view>
             </view>
             <view v-else class="card-footer-spacer"></view>
-            <view class="card-delete-btn" @tap.stop="confirmDeleteMeeting(item)">
+            <view v-if="item.isOwner !== false" class="card-delete-btn" @tap.stop="confirmDeleteMeeting(item)">
               <text class="card-delete-text">删除</text>
             </view>
           </view>
@@ -407,6 +407,7 @@ function confirmDeleteMeeting(item) {
 }
 
 function onCardLongPress(item) {
+  if (item.isOwner === false) return
   uni.showActionSheet({
     itemList: ['删除会议'],
     success: (res) => {
