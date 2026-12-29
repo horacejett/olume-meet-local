@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>微信授权登录</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#0b50da",
+                        "background-light": "#f5f6f8",
+                        "background-dark": "#101622",
+                    },
+                    fontFamily: {
+                        "display": ["Inter", "sans-serif"]
+                    },
+                    borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+                },
+            },
+        }
+    </script>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+</head>
+<body class="bg-background-light dark:bg-background-dark font-display">
+<div class="relative flex h-screen w-full flex-col overflow-hidden">
+<!-- Full-screen Background Image -->
+<div class="absolute inset-0 z-0">
+<div class="w-full h-full bg-center bg-no-repeat bg-cover" data-alt="Modern professional office conference room meeting space" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuBwjoSfiUWs2uMNS_Q6f0aUdD1S__VucY2mqWR2rRqOi5DkAcJNSuElrFRD0ACce-_xQ4i2IlAKATiHkeRn7JW1rILqFe-WHIHzgiAtJwTKkDSTQkUr_p2yYSTKeyFz0DkdImW38GJq99UlQZbAMuRo22shSTmFFMGMnjGuUWs0ksHPCRKL7jFAlTxh0PV1fxBnr5EQLU5aSxKqjykNbdvDlyM8XYdn7exuw-gPWwfcyfJDgHX_VLkLfE7xHaFLJY6cwpf1ZyfIjLI");'>
+</div>
+<!-- Overlay to darken background slightly -->
+<div class="absolute inset-0 bg-slate-900/40"></div>
+</div>
+<!-- WeChat Style Bottom Sheet Overlay -->
+<div class="absolute inset-0 z-10 flex flex-col justify-end bg-black/20">
+<!-- Bottom Sheet Content -->
+<div class="w-full bg-white dark:bg-slate-900 rounded-t-xl overflow-hidden shadow-2xl rounded-t-[2.5rem]"><!-- Pull Handle -->
+<div class="flex h-5 w-full items-center justify-center pt-2">
+<div class="h-1.5 w-12 rounded-full bg-slate-200 dark:bg-slate-700"></div>
+</div>
+<!-- Header with Title and Close Icon -->
+<div class="relative flex items-center justify-center px-6 py-4">
+<h3 class="text-xl font-bold text-gray-900 dark:text-gray-100">隐私政策和服务协议</h3>
+<button class="absolute right-6 flex h-8 w-8 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800" onclick="window.location.href='splash_enterprise.html'">
+<span class="material-symbols-outlined text-gray-500 text-xl">close</span>
+</button>
+</div>
+<!-- Privacy Policy Content -->
+<div class="px-8 pt-4 pb-8">
+<p class="text-[17px] leading-relaxed text-gray-800 dark:text-gray-200">
+        我已仔细阅读、理解并同意 <a class="text-blue-600 underline" href="#">《一点万象隐私权政策》</a> 及 <a class="text-blue-600 underline" href="#">《平台会员服务协议》</a>，并同意按隐私政策处理我的敏感个人信息。
+    </p>
+<!-- Agreement Checkbox -->
+<div class="mt-10 flex items-center gap-3">
+<div class="h-6 w-6 rounded-full border-2 border-[#0b50da] flex items-center justify-center"><div class="h-4 w-4 rounded-full bg-[#0b50da]"></div></div>
+<span class="text-gray-500 dark:text-gray-400 text-[17px]">我已阅读并同意以上全部内容</span>
+</div>
+</div>
+<!-- Main Action Button -->
+<div class="flex flex-col items-center px-8 pb-12">
+<button class="w-full max-w-[340px] h-14 bg-[#0b50da] text-white font-medium rounded-full text-lg transition-transform active:scale-95" onclick="window.location.href='home_dashboard.html'">
+        手机号一键登录
+    </button>
+</div>
+<!-- Safe Area Padding -->
+<div class="h-6 bg-white dark:bg-slate-900"></div></div>
+</div>
+<!-- Status Bar Mimic (Optional for UI fidelity) -->
+<div class="absolute top-0 left-0 w-full h-12 flex justify-between items-center px-6 z-20">
+<span class="text-white text-sm font-semibold">9:41</span>
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-white text-sm">signal_cellular_alt</span>
+<span class="material-symbols-outlined text-white text-sm">wifi</span>
+<span class="material-symbols-outlined text-white text-sm">battery_full</span>
+</div>
+</div>
+</div>
+</body></html>

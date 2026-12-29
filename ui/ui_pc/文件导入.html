@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="utf-8">
+    <meta content="width=device-width, initial-scale=1.0" name="viewport">
+    <title>导入本地文件弹窗 - 雅致版</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,typography,container-queries"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&amp;display=swap"
+        rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+        rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        primary: "#4F46E5",
+                        "primary-dark": "#3730A3",
+                        "slate-custom": "#475569",
+                        "background-light": "#F8FAFC",
+                    },
+                    fontFamily: {
+                        display: ["Arimo", "Noto Sans SC", "sans-serif"],
+                        sans: ["Arimo", "Noto Sans SC", "sans-serif"],
+                    },
+                    borderRadius: {
+                        DEFAULT: "0.5rem",
+                        'xl': '16px',
+                        '2xl': '24px',
+                    },
+                },
+            },
+        };
+    </script>
+    <style type="text/tailwindcss">
+        @layer base {
+            body {
+                font-family: Arimo, "Noto Sans SC", sans-serif;
+                -webkit-font-smoothing: antialiased;
+                -moz-osx-font-smoothing: grayscale;
+                color: #475569; /* slate-600 */
+                background: linear-gradient(135deg, #E8EDFF 0%, #DFF1FF 50%, #E2FAF2 100%);
+                background-attachment: fixed;
+            }
+            .dark body {
+                color: #CBD5E1; /* slate-300 */
+                background: linear-gradient(135deg, #0B1020 0%, #0B1220 45%, #020617 100%);
+                background-attachment: fixed;
+            }
+        }
+        .nav-item-active {
+            position: relative;
+            color: #4F46E5;
+        }
+        .nav-item-active::after {
+            content: '';
+            position: absolute;
+            bottom: -6px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 16px;
+            height: 2px;
+            border-radius: 2px;
+            background-color: #4F46E5;
+        }
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24;
+        }
+        .function-card-gradient-1 {
+            background: linear-gradient(135deg, #4F46E5 0%, #3730A3 100%);
+        }
+        .function-card-gradient-2 {
+            background: linear-gradient(135deg, #EEF2FF 0%, #ECFDF5 100%);
+        }.custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #d1d5db;
+            border-radius: 3px;
+        }
+
+        .dark .text-slate-900,
+        .dark .text-slate-800,
+        .dark .text-slate-700 {
+            color: #E2E8F0 !important;
+        }
+        .dark .text-slate-600,
+        .dark .text-slate-500 {
+            color: #CBD5E1 !important;
+        }
+        .dark .text-slate-400 {
+            color: #94A3B8 !important;
+        }
+        .bg-orb {
+            position: fixed;
+            border-radius: 50%;
+            filter: blur(60px);
+            z-index: -1;
+            opacity: 0.6;
+            animation: orb-drift 12s ease-in-out infinite alternate;
+        }
+        @keyframes orb-drift {
+            0%   { transform: translate(0, 0) scale(1); }
+            33%  { transform: translate(30px, -20px) scale(1.08); }
+            66%  { transform: translate(-20px, 30px) scale(0.95); }
+            100% { transform: translate(15px, 15px) scale(1.04); }
+        }
+    </style>
+</head>
+
+<body class="min-h-screen relative overflow-hidden">
+    <div class="bg-orb w-[480px] h-[480px] bg-violet-300 top-[-120px] right-[-120px]" style="opacity:0.55"></div>
+    <div class="bg-orb w-[560px] h-[560px] bg-cyan-200 bottom-[-150px] left-[-150px]" style="opacity:0.5"></div>
+    <nav class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/60">
+        <div class="relative px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <img src="./company-logo.png" alt="公司Logo" class="h-8 w-auto object-contain" />
+                <h1 class="text-xl font-bold tracking-tight text-primary" style="">智能会议助手</h1>
+            </div>
+            <div class="hidden md:flex items-center space-x-10 text-sm font-medium absolute left-1/2 -translate-x-1/2">
+                <a class="nav-item-active" href="./首页.html" style="">首页</a>
+                <a class="text-slate-500 hover:text-primary transition-colors" href="./会议列表.html" style="">我的会议</a>
+            </div>
+            <div class="flex items-center">
+                <div class="flex items-center space-x-4">
+                    <div class="text-right">
+                        <p class="text-sm font-semibold text-slate-800" style="">张主任</p>
+                        <p class="text-[11px] text-slate-400" style="">系统管理员</p>
+                    </div>
+                    <div
+                        class="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center border border-slate-200 shadow-sm overflow-hidden">
+                        <span class="material-symbols-outlined text-slate-400" style="">person</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+    <main class="max-w-7xl mx-auto px-8 py-10 filter blur-sm">
+        <header class="mb-14">
+            <h2 class="text-4xl font-bold text-slate-900 mb-3 tracking-tight" style="">欢迎使用</h2>
+            <p class="text-slate-500 text-lg" style="">基于离线AI处理技术，全面保障政企会议数据资产安全</p>
+        </header>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-10">
+            <div
+                class="function-card-gradient-1 group p-10 rounded-2xl shadow-xl shadow-primary/10 hover:shadow-2xl hover:shadow-primary/20 transition-all duration-500 cursor-pointer flex flex-col border border-white/10">
+                <div class="flex justify-between items-start mb-10">
+                    <div
+                        class="w-16 h-16 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center transition-transform group-hover:scale-105 duration-500">
+                        <span class="material-symbols-outlined text-white text-4xl" style="">mic</span>
+                    </div>
+                    <span
+                        class="text-[11px] px-3 py-1 bg-white/20 text-white rounded-full font-bold uppercase tracking-wider backdrop-blur-md"
+                        style="">实时模式</span>
+                </div>
+                <div class="flex-grow">
+                    <h3 class="text-2xl font-bold text-white mb-4" style="">开启实时会议记录</h3>
+                    <p class="text-blue-50 leading-relaxed mb-8 text-base" style="">
+                        会议进行中自动转写，支持声纹识别区分发言人。AI 实时提炼核心议题，实现边说边记。
+                    </p>
+                    <div class="flex flex-wrap gap-3 mb-12">
+                        <span
+                            class="flex items-center px-4 py-1.5 bg-white/10 backdrop-blur-sm rounded-lg text-xs font-medium text-white border border-white/10"
+                            style="">
+                            <span class="material-symbols-outlined text-sm mr-1.5" style="">record_voice_over</span>
+                            自动声纹识别
+                        </span>
+                        <span
+                            class="flex items-center px-4 py-1.5 bg-white/10 backdrop-blur-sm rounded-lg text-xs font-medium text-white border border-white/10"
+                            style="">
+                            <span class="material-symbols-outlined text-sm mr-1.5" style="">bolt</span> 低延迟转写
+                        </span>
+                    </div>
+                </div>
+                <button
+                    class="w-full py-4 bg-white text-primary rounded-xl font-bold shadow-lg hover:bg-blue-50 transition-all flex items-center justify-center group/btn"
+                    style="">创建会议&nbsp;&nbsp;<br><span
+                        class="material-symbols-outlined ml-2 text-xl transition-transform group-hover/btn:translate-x-1"
+                        style="">arrow_right_alt</span>
+                </button>
+            </div>
+            <div
+                class="function-card-gradient-2 group p-10 rounded-2xl shadow-md border border-blue-100 hover:shadow-xl hover:shadow-blue-200/50 transition-all duration-500 cursor-pointer flex flex-col">
+                <div class="flex justify-between items-start mb-10">
+                    <div
+                        class="w-16 h-16 bg-white rounded-2xl flex items-center justify-center shadow-sm transition-transform group-hover:scale-105 duration-500 border border-blue-50">
+                        <span class="material-symbols-outlined text-primary text-4xl" style="">upload_file</span>
+                    </div>
+                    <span
+                        class="text-[11px] px-3 py-1 bg-primary/10 text-primary rounded-full font-bold uppercase tracking-wider"
+                        style="">复盘模式</span>
+                </div>
+                <div class="flex-grow">
+                    <h3 class="text-2xl font-bold text-slate-900 mb-4" style="">导入本地音视频</h3>
+                    <p class="text-slate-600 leading-relaxed mb-8 text-base" style="">
+                        一键上传存量录音或视频文件，由离线引擎自动进行语音转写及会议精要提取，安全高效。
+                    </p>
+                    <div class="flex flex-wrap gap-3 mb-12">
+                        <span
+                            class="flex items-center px-4 py-1.5 bg-white rounded-lg text-xs font-medium text-slate-700 border border-blue-100/50 shadow-sm"
+                            style="">
+                            <span class="material-symbols-outlined text-sm mr-1.5" style="">audio_file</span> 支持多种格式
+                        </span>
+                        <span
+                            class="flex items-center px-4 py-1.5 bg-white rounded-lg text-xs font-medium text-slate-700 border border-blue-100/50 shadow-sm"
+                            style="">
+                            <span class="material-symbols-outlined text-sm mr-1.5" style="">history_edu</span> 智能摘要提炼
+                        </span>
+                    </div>
+                </div>
+                <button
+                    class="w-full py-4 border-2 border-primary text-primary rounded-xl font-bold hover:bg-primary hover:text-white transition-all flex items-center justify-center group/btn"
+                    style="">
+                    导入本地文件
+                    <span
+                        class="material-symbols-outlined ml-2 text-xl transition-transform group-hover/btn:translate-x-1"
+                        style="">file_upload</span>
+                </button>
+            </div>
+        </div>
+        <section class="mt-5 pt-4 border-t border-slate-200/60">
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center space-x-3">
+                    <span class="w-1 h-6 bg-primary rounded-full"></span>
+                    <h3 class="text-xl font-bold text-slate-900 tracking-tight" style="">系统状态监控</h3>
+                </div>
+                <div class="flex items-center text-slate-400 text-xs font-medium" style="">
+                    <span class="material-symbols-outlined text-sm mr-1.5" style="">update</span>
+                    最后更新：2024-03-20 09:45
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+                <div class="p-6 bg-white rounded-2xl border border-slate-100 shadow-sm flex items-center space-x-5">
+                    <div class="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center">
+                        <span class="material-symbols-outlined text-primary text-2xl" style="">dns</span>
+                    </div>
+                    <div>
+                        <p class="text-xs text-slate-400 font-medium mb-1" style="">离线模型状态</p>
+                        <div class="flex items-center space-x-2">
+                            <p class="text-base font-bold text-slate-800" style="">本地运行中</p>
+                            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="p-6 bg-white rounded-2xl border border-slate-100 shadow-sm flex items-center space-x-5">
+                    <div class="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center">
+                        <span class="material-symbols-outlined text-primary text-2xl" style="">shield</span>
+                    </div>
+                    <div>
+                        <p class="text-xs text-slate-400 font-medium mb-1" style="">数据安全审计</p>
+                        <div class="flex items-center space-x-2">
+                            <p class="text-base font-bold text-slate-800" style="">加密保护中</p>
+                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="p-6 bg-white rounded-2xl border border-slate-100 shadow-sm flex items-center space-x-5">
+                    <div class="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center">
+                        <span class="material-symbols-outlined text-primary text-2xl" style="">memory</span>
+                    </div>
+                    <div>
+                        <p class="text-xs text-slate-400 font-medium mb-1" style="">计算资源负载</p>
+                        <div class="flex items-center space-x-2">
+                            <p class="text-base font-bold text-slate-800" style="">负载正常 (12%)</p>
+                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+    <div class="fixed top-0 right-0 -z-10 w-[500px] h-[500px] bg-primary/5 rounded-full blur-[100px] opacity-40"></div>
+    <div class="fixed bottom-0 left-0 -z-10 w-[400px] h-[400px] bg-slate-200/30 rounded-full blur-[80px] opacity-30">
+    </div>
+    <div aria-labelledby="modal-title" aria-modal="true" class="fixed inset-0 z-50 flex items-center justify-center p-6"
+        role="dialog">
+        <!-- 遮罩 -->
+        <div aria-hidden="true" class="absolute inset-0 bg-slate-900/30 backdrop-blur-md"
+            onclick="window.location.href='./首页.html'"></div>
+        <!-- 弹窗主体：毛玻璃 -->
+        <div class="relative w-full max-w-lg"
+            style="background:rgba(255,255,255,0.55);backdrop-filter:blur(32px);-webkit-backdrop-filter:blur(32px);border:1px solid rgba(255,255,255,0.65);border-radius:20px;box-shadow:0 20px 60px rgba(79,70,229,0.12),0 4px 20px rgba(0,0,0,0.06);">
+            <!-- 标题栏 -->
+            <div class="flex justify-between items-center px-7 pt-6 pb-5 border-b border-white/40">
+                <div class="flex items-center gap-3">
+                    <div
+                        class="w-8 h-8 bg-primary rounded-lg flex items-center justify-center shadow-md shadow-primary/20">
+                        <span class="material-symbols-outlined text-white text-lg">upload_file</span>
+                    </div>
+                    <h3 class="text-base font-bold text-slate-800" id="modal-title">导入本地音视频</h3>
+                </div>
+                <button
+                    class="w-7 h-7 flex items-center justify-center rounded-full hover:bg-slate-100/60 text-slate-400 hover:text-slate-600 transition-colors"
+                    type="button" onclick="window.location.href='./首页.html'">
+                    <span class="material-symbols-outlined text-lg">close</span>
+                </button>
+            </div>
+            <!-- 内容区 -->
+            <div class="px-7 py-5 space-y-4">
+                <!-- 拖拽上传区 -->
+                <div
+                    class="group w-full border-2 border-dashed border-primary/30 rounded-2xl p-8 flex flex-col items-center justify-center bg-white/20 hover:bg-white/40 hover:border-primary/60 transition-all cursor-pointer">
+                    <div
+                        class="w-12 h-12 bg-white/70 rounded-full flex items-center justify-center shadow-sm mb-3 group-hover:scale-110 transition-transform duration-300">
+                        <span class="material-symbols-outlined text-primary text-2xl">cloud_upload</span>
+                    </div>
+                    <p class="text-slate-700 font-medium text-sm mb-1">点击或拖拽音视频文件至此</p>
+                    <p class="text-slate-400 text-xs">支持 mp3, wav, mp4, m4a 等主流格式</p>
+                </div>
+                <!-- 任务类型 -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-500 mb-2 uppercase tracking-wider">任务类型</label>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div
+                            class="relative flex items-start py-2.5 px-4 border border-primary bg-primary/5 rounded-xl cursor-pointer ring-1 ring-primary/40">
+                            <div class="min-w-0 flex-1 text-sm">
+                                <label class="font-bold text-primary select-none cursor-pointer text-sm"
+                                    for="task-regular">普通会议</label>
+                                <p class="text-slate-500 text-xs mt-0.5">适用于标准普通话会议</p>
+                            </div>
+                            <div class="ml-3 flex items-center h-5">
+                                <input checked class="focus:ring-primary h-4 w-4 text-primary border-gray-300"
+                                    id="task-regular" name="task-type" type="radio">
+                            </div>
+                        </div>
+                        <div
+                            class="relative flex items-start py-2.5 px-4 border border-white/60 bg-white/30 rounded-xl hover:bg-white/50 cursor-pointer transition-colors">
+                            <div class="min-w-0 flex-1 text-sm">
+                                <label class="font-medium text-slate-700 select-none cursor-pointer text-sm"
+                                    for="task-dialect">方言会议</label>
+                                <p class="text-slate-400 text-xs mt-0.5">仅支持陕西话</p>
+                            </div>
+                            <div class="ml-3 flex items-center h-5">
+                                <input class="focus:ring-primary h-4 w-4 text-primary border-gray-300" id="task-dialect"
+                                    name="task-type" type="radio">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- 会议加密 -->
+                <div class="pt-2">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <label
+                                class="block text-xs font-semibold text-slate-500 uppercase tracking-wider">访问加密保护</label>
+                            <p class="text-[10px] text-slate-400 mt-1">开启后在列表查看时需验证密码</p>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="import-pwd-toggle" class="sr-only peer"
+                                onchange="document.getElementById('import-pwd-input-wrapper').classList.toggle('hidden', !this.checked); document.getElementById('import-pwd-input-wrapper').classList.toggle('opacity-0', !this.checked);">
+                            <div
+                                class="w-10 h-5 bg-slate-200/80 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary shadow-inner border border-white/40">
+                            </div>
+                        </label>
+                    </div>
+                    <div id="import-pwd-input-wrapper" class="hidden opacity-0 transition-opacity duration-300 mt-3">
+                        <div class="relative">
+                            <span
+                                class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg pointer-events-none">lock</span>
+                            <input type="password"
+                                class="w-full bg-white/60 border border-white/70 rounded-xl pl-10 pr-4 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:ring-2 focus:ring-primary/20 focus:border-primary/50 outline-none transition-all shadow-sm"
+                                placeholder="请设置访问密码（至少6位）" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- 底部按钮 -->
+            <div class="px-7 pb-5 flex justify-end gap-3 border-t border-white/30 pt-4">
+                <button
+                    class="px-5 py-2.5 text-sm font-medium text-slate-600 bg-white/70 border border-white/80 rounded-xl hover:bg-white/90 transition-all shadow-sm"
+                    type="button" onclick="window.location.href='./会议列表.html'">取消</button>
+                <button
+                    class="px-6 py-2.5 text-sm font-bold text-white bg-primary rounded-xl hover:bg-indigo-700 transition-all shadow-lg shadow-primary/25 flex items-center gap-2"
+                    type="button" onclick="window.location.href='./会议列表.html'">
+                    <span class="material-symbols-outlined text-base">analytics</span>
+                    上传处理文件
+                </button>
+            </div>
+        </div>
+    </div>
+</body>
+
+</html>

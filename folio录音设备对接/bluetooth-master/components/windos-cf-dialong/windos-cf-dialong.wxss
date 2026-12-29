@@ -1,0 +1,20 @@
+
+.t-class-cancel{
+  --td-button-default-color: #333333;
+}
+.external-config-class {
+  --td-button-default-bg-color: var(--td-theme-color);
+  --td-button-default-color: #fff;
+  --td-button-border-width: 0rpx;
+  --td-button-border-radius: 0rpx;
+  flex: 1;
+  border-radius: 0rpx 0rpx 12rpx 0rpx;
+}
+.external-cancel-class {
+  --td-button-default-bg-color: #eeeeee;
+  --td-button-default-color: #7A7A7A;
+  --td-button-border-width: 0rpx;
+  --td-button-border-radius: 0rpx;
+  flex: 1;
+  border-radius: 0rpx 0rpx 0rpx 12rpx;
+}

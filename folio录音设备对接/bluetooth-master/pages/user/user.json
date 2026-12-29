@@ -1,0 +1,19 @@
+{
+  "component": true,
+  "navigationBarTextStyle": "black",
+  "disableScroll": true,
+  "usingComponents": {
+    "t-cell-group": "tdesign-miniprogram/cell-group/cell-group",
+    "t-cell": "tdesign-miniprogram/cell/cell",
+    "t-icon": "tdesign-miniprogram/icon/icon",
+    "t-sticky": "tdesign-miniprogram/sticky/sticky",
+    "t-image": "tdesign-miniprogram/image/image",
+    "t-tag": "tdesign-miniprogram/tag/tag",
+    "t-check-tag": "tdesign-miniprogram/check-tag/check-tag",
+    "t-grid": "/miniprogram_npm/tdesign-miniprogram/grid/grid",
+    "t-grid-item": "/miniprogram_npm/tdesign-miniprogram/grid-item/grid-item",
+    "windos-input-dialong": "/components/windos-input-dialong/windos-input-dialong",
+    "windos-cf-dialong": "/components/windos-cf-dialong/windos-cf-dialong",
+    "t-badge": "/miniprogram_npm/tdesign-miniprogram/badge/badge"
+  }
+}

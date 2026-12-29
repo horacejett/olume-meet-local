@@ -1,0 +1,34 @@
+/* 本文档图片非本项目所有，只是用于测试iconfont集成。如果想使用请ui出svg图，上传iconfont中转化后，
+集成项目style/css,并替换本文档@font-face中内容 */
+
+@font-face {
+  font-family: "icon"; /* Project id 4983317 */
+  src: url('/style/css/iconfont.woff2?t=1753343897059') format('woff2'),
+       url('/style/css/iconfont.woff?t=1753343897059') format('woff'),
+       url('/style/css/iconfont.ttf?t=1753343897059') format('truetype');
+}
+
+.icon {
+  font-family: "icon" !important;
+  font-size: 16px;
+  font-style: normal;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.icon-daolan:before {
+  content: "\e93b";
+}
+
+.icon-dingwei:before {
+  content: "\e93f";
+}
+
+.icon-daolan1:before {
+  content: "\e940";
+}
+
+.icon-qita:before {
+  content: "\e942";
+}
+

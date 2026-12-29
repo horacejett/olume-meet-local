@@ -1,0 +1,58 @@
+<!--pageO/components/home/page1/index.wxml-->
+<wxs module="filterWxs" src="../../filters/filterWxs.wxs"></wxs>
+
+<view class="flex-col" style="height: 100vh;">
+  <view class="head">
+    <view style="height: {{navTop}}px"></view>
+    <view style=" display: flex; margin-bottom: 24rpx;" bind:tap="connectClick">
+      <view class="flex-row-align-center comm-battery ">
+        <t-icon name="{{informationObj.deviceName?'check-circle-filled':'add-circle-filled'}}" size="24" color="#000000"></t-icon>
+        <view wx:if="{{informationObj.deviceName}}" class="flex-row-align-center mlg-10">
+          {{informationObj.deviceName}}
+          <view class="battery-wrapper mlg-10">
+            <view class="battery">
+              <view class="battery-level {{informationObj.batteryPercent<=20? 'low' : 'normal'}}" style="width: {{informationObj.batteryPercent}}%;"></view>
+
+            </view>
+            <view class="battery-head"></view>
+            <text class="battery-text">{{informationObj.batteryPercent}}%</text>
+            <view class="ft-22 mlrg-10" wx:if="{{informationObj.chargeStatus == '充电中'}}">充电中</view>
+            <image wx:if="{{informationObj.recordStatus =='录音中'}}" style="height: 24rpx; width: 80rpx; " src="{{muUrl}}"></image>
+          </view>
+        </view>
+        <view wx:else class="mlg-10">蓝牙连接</view>
+      </view>
+    </view>
+    <view class="flex-row-align-center">
+      <view class="bg-white pd-10 mlg-30" style="border-radius: 8rpx;" bind:tap="onSelClick">
+        <t-icon name="data-search" size="48rpx" style="background-color: #fff;" />
+      </view>
+      <text class="fw-bold ft-42 mlg-20">全部文件（{{fileList.length}}）</text>
+    </view>
+  </view>
+
+  <view style="flex:1; overflow-y: auto;">
+    <block wx:for="{{fileList}}" wx:key="index">
+      <view class="flex-col flex-justify-space item-bg" bind:tap="audioClick" data-item="{{ item }}">
+        <view wx:if="{{item.doStr == '0'}}" class="fw-bold ft-32">
+          transcription_{{item.fileName}}
+        </view>
+        <view wx:else class="fw-bold ft-32">
+          {{item.fileName}}
+        </view>
+        <view class="flex-row-align-center flex-justify-space mtg-24 ft-24">
+          <text>{{filterWxs.formatymdhms(item.fileName)}}</text>
+          <text>{{item.fileSizeStr}}</text>
+        </view>
+      </view>
+    </block>
+  </view>
+</view>
+
+<sel-right-popup visible="{{selvisible}}" navTop="{{navTop}}"bind:doAffirm="doAffirm" bind:scAffirm="scAffirm" bind:searchAffirm="searchAffirm" bind:delAffirm="delAffirm"  ></sel-right-popup>
+
+<loading-popup deviceList="{{deviceList}}" visible="{{loadvisible}}" bind:cancel="onCancel" bind:chAffirm="onLoadClick"></loading-popup>
+
+<windos-cf-dialong info="{{dialogInfo}}" visible="{{visible}}" bind:chAffirm="onDialogChange"></windos-cf-dialong>
+
+<privacy-dialong visible="{{privacyVisible}}" bind:unAgerss="unAgerss" bind:agress="agress"></privacy-dialong>

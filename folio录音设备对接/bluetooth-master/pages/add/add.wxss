@@ -1,0 +1,80 @@
+/* 页面背景半透明 */
+page {
+  background: rgba(0, 0, 0, 0.3);  /* 半透明黑色背景，可自行调整颜色和透明度 */
+  height: 100vh;
+}
+
+/* 底部固定容器 */
+.fixed-bottom {
+  position: fixed;
+  bottom: 60rpx;         /* 距离底部距离，可按需调整 */
+  left: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;    /* 水平居中每个菜单项 */
+}
+
+/* 单个菜单项 */
+.menu-item {
+  display: flex;
+  align-items: center;
+  background-color: #ffffff;
+  border-radius: 28rpx;
+  width: 40%;  
+  margin-bottom: 30rpx;
+  box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  position: relative; /* 可选，如果使用绝对定位的话 */
+  padding: 24rpx; /* 增加内边距，避免内容贴边 */
+}
+.colse-item{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #ffffff;
+  border-radius: 50%;
+  padding: 32rpx;
+  margin-bottom: 30rpx;
+  box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+ 
+/* 最后一个菜单项底部不需要外边距 */
+.menu-item:last-child {
+  margin-bottom: 0;
+}
+
+/* 左侧图标样式 */
+.menu-icon {
+  font-size: 48rpx;
+  margin-right: 24rpx;     /* 图标与文字间距 */
+}
+
+/* 右侧文字样式 */
+.menu-text {
+  font-size: 36rpx;
+  color: #333333;
+  margin-left: 18rpx;
+}
+
+.menu-item .menu-text {
+  font-size: 28rpx;
+  color: #333333;
+  flex-shrink: 1; /* 允许文字缩小 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 添加箭头 */
+.menu-item::after {
+  content: "›"; /* 单右箭头，或使用 "→" */
+  font-size: 41rpx;
+  color: #999;
+  margin-left: auto; /* 推到右边 */
+  padding-left: 8rpx; /* 与文字间距 */
+}

@@ -1,0 +1,9 @@
+/* pages/agreement/agreement.wxss */
+.view-bg{
+  padding: 30rpx; font-size: 22rpx;  text-indent: 0.5em;
+}
+
+.view-title{
+  font-weight: bold;
+  padding: 20rpx 0rpx;
+}

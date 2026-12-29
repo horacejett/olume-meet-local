@@ -1,0 +1,1 @@
+<t-empty image="/images/empty.png" t-class="bg" t-class-image="t-empty__image" description="暂无数据" />

@@ -1,0 +1,29 @@
+/* pageT/pages/notice/notice.wxss */
+@import '../../style/details.wxss';
+@import '../../style/global.wxss';
+
+.page-item{
+  background-color: #fff;
+  padding: 24rpx 30rpx;
+  border-radius: 12rpx;
+  margin-top: 12rpx;
+}
+.single-line-ellipsis {
+  white-space: nowrap; /* 保持文本在一行 */
+  overflow: hidden; /* 超出部分隐藏 */
+  text-overflow: ellipsis; /* 超出部分显示省略号 */
+}
+
+.multi-line-ellipsis {
+  display: -webkit-box;
+  -webkit-box-orient: vertical; /* 设置布局方向为垂直 */
+  -webkit-line-clamp: 2; /* 限制显示的行数为2 */
+  overflow: hidden; /* 超出部分隐藏 */
+  text-overflow: ellipsis; /* 超出部分显示省略号 */
+}
+
+.notice-wh{
+  width: 42rpx;
+  height: 42rpx;
+  margin-right: 20rpx;
+}

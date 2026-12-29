@@ -1,0 +1,129 @@
+{
+  "pages": [
+    {
+      "path": "pages/index/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "首页"
+      }
+    },
+    {
+      "path": "pages/meetings/list",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "会议列表",
+        "disableScroll": true
+      }
+    },
+    {
+      "path": "pages/mine/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "我的"
+      }
+    },
+    {
+      "path": "pages/login/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "登录"
+      }
+    },
+    {
+      "path": "pages/meeting/create",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "新建会议"
+      }
+    },
+    {
+      "path": "pages/meeting/import",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "导入文件"
+      }
+    },
+    {
+      "path": "pages/meeting/recording",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "正在录音"
+      }
+    },
+    {
+      "path": "pages/meeting/detail",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "纪要详情",
+        "disableScroll": true
+      }
+    },
+    {
+      "path": "pages/meeting/interrupted",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "连接中断"
+      }
+    },
+    {
+      "path": "pages/settings/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "设置"
+      }
+    },
+    {
+      "path": "pages/system/status",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "系统状态"
+      }
+    },
+    {
+      "path": "pages/contacts/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "通讯录"
+      }
+    },
+    {
+      "path": "pages/folio/list",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "本地录音"
+      }
+    }
+  ],
+  "tabBar": {
+    "color": "#94a3b8",
+    "selectedColor": "#0b50da",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/index/index",
+        "text": "首页",
+        "iconPath": "static/tab/home.png",
+        "selectedIconPath": "static/tab/home-active.png"
+      },
+      {
+        "pagePath": "pages/meetings/list",
+        "text": "会议列表",
+        "iconPath": "static/tab/list.png",
+        "selectedIconPath": "static/tab/list-active.png"
+      },
+      {
+        "pagePath": "pages/mine/index",
+        "text": "我的",
+        "iconPath": "static/tab/mine.png",
+        "selectedIconPath": "static/tab/mine-active.png"
+      }
+    ]
+  },
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "智能会议助手",
+    "navigationBarBackgroundColor": "#ffffff",
+    "backgroundColor": "#f0f4f8"
+  }
+}

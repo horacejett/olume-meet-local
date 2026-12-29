@@ -1,0 +1,562 @@
+// 计算两个时间差
+function getDifferenceDay(date1Str, date2Str) {
+  var date1 = Date.parse(date1Str);
+  var date2 = Date.parse(date2Str);
+
+  // 计算时间差（毫秒）
+  var timeDiff = Math.abs(date2 - date1);
+
+  // 计算天、小时和分钟
+  return Math.floor(timeDiff / (1000 * 60 * 60 * 24));
+}
+
+function getValues(str) {
+  if (str == '1') {
+    return '待我签署'
+  } else if (str == '2') {
+    return '已签署'
+  } else {
+    return ""
+  }
+}
+
+function iconNull(img) {
+  if (typeof (img) == "undefined" || img == null || img == '') {
+    return '/images/head.png'
+  }
+  return img
+}
+//格式化处理
+// function dateFormat(time, type) {
+//   if (typeof (time) == "undefined" || time == null || time == '') {
+//     return ''
+//   }
+//   var date = new Date(time);
+//   var year = date.getFullYear();
+//   // 在日期格式中，月份是从0开始的，因此要加0，使用三元表达式在小于10的前面加0，以达到格式统一  如 09:11:05
+//   var month = date.getMonth() + 1 < 10 ? "0" + (date.getMonth() + 1) : date.getMonth() + 1;
+//   var day = date.getDate() < 10 ? "0" + date.getDate() : date.getDate();
+//   var hours = date.getHours() < 10 ? "0" + date.getHours() : date.getHours();
+//   var minutes = date.getMinutes() < 10 ? "0" + date.getMinutes() : date.getMinutes();
+//   var seconds = date.getSeconds() < 10 ? "0" + date.getSeconds() : date.getSeconds();
+//   if (type === 1) {
+//     return year + '-' + month + '-' + day // `${year}-${month}-${day}`
+//   } else if (type === 2) {
+//     var h = (date.getHours() < 10 ? '0' + date.getHours() : date.getHours()) + ':'
+//     var m = (date.getMinutes() < 10 ? '0' + date.getMinutes() : date.getMinutes()) + ':'
+//     var s = (date.getSeconds() < 10 ? '0' + date.getSeconds() : date.getSeconds())
+//     return year + '-' + month + '-' + day + ' ' + h + ':' + m + ':' + s // `${year}-${month}-${day} ${h}:${m}:${s}`
+//   } else if (type === 3) {
+//     return year + '-' + month // `${year}-${module}`
+//   }
+// }
+// 日期格式转化为  YYYY-MM-DD HH:MM:SS  filterWxs.formatDateTimes
+function formatDateTime(dateTimeStr) {
+  // 假设日期字符串格式为 'YYYY-MM-DDTHH:mm:ss'
+  var datePart = dateTimeStr.substring(0, 10);
+  var timePart = dateTimeStr.substring(11, 19);
+
+  return datePart + ' ' + timePart;
+}
+
+function formatDate(dateStr) {
+  if (!dateStr || dateStr.length != 8) {
+    return dateStr
+  } 
+  
+  var a =  dateStr.substring(0, 4)
+  var b =  dateStr.substring(4, 6)
+  var c =  dateStr.substring(6, 8)
+  
+  return a + '-' +b + '-' +c
+}
+
+function formatDMDate(dateStr) {
+  if (!dateStr || dateStr.length < 10) {
+    return dateStr
+  }  
+  var b =  dateStr.substring(5, 10) 
+  console.log('b='+b)
+  return b
+}
+
+function getNullAmount(val) {
+  if (val == null || typeof (val) == "undefined" || val == '') {
+    return '0.00'
+  }
+  return val
+}
+
+function yToFixed(price) {
+  if (price == null) return '0.00';
+  var amt = parseFloat(price); 
+  return amt.toFixed(2);
+}
+function formStr(str) {
+  if (typeof (str) == "undefined" || str == null || str == '') {
+    return ''
+  }
+  return '****' + str.substring(str.length - 4);
+}
+// 日期格式转化为  YYYY-MM-DD
+function formatDateTimes(dateTimeStr) {
+  // 假设日期字符串格式为 'YYYY-MM-DDTHH:mm:ss'
+  if (dateTimeStr == null || typeof (dateTimeStr) == "undefined" || dateTimeStr == '') {
+    return ''
+  }
+
+  var datePart = dateTimeStr.substring(0, 10);
+  return datePart
+}
+
+function isNull(val) {
+  if (val == null || typeof (val) == "undefined" || val == '') {
+    return '-'
+  }
+  return val
+}
+
+function getSeqRemark(str) {
+  if (str == null || typeof (str) == "undefined" || str == '') {
+    return ''
+  }
+  return '-' + str
+}
+
+function getNull(val) {
+  if (val == null || typeof (val) == "undefined" || val == '') {
+    return '0'
+  }
+  return val
+}
+function getNullStr(val) {
+  if (val == null || typeof (val) == "undefined" || val == ''|| val == 'null') {
+    return ''
+  }
+  return val
+}
+function isStrEmpty(str) {
+  if (str == null || typeof (str) == "undefined" || str == '') {
+    return false
+  }
+  return true
+}
+
+function isObjectEmpty(obj) {
+  if (obj == null || typeof (obj) == "undefined" || Object.keys(obj).length === 0) {
+    return true
+  }
+  return false
+}
+
+function isArrayEmpty(arr) {
+  if (arr == null || typeof (arr) == "undefined" || arr.length <= 0) {
+    return true
+  }
+  return false
+}
+
+function isArrayLengthEmpty(arr) {
+  if (arr == null || typeof (arr) == "undefined" || arr.length <= 6) {
+    return true
+  }
+
+  return false
+}
+
+function arrayEmpty(arr, type, url) {
+  if (arr == null || typeof (arr) == "undefined" || arr.length <= 0) {
+    return ''
+  }
+  var p = url + arr[0][type]
+  // console.log('p=' + p)
+  return p
+}
+
+function arrayImgEmpty(arr, type, value, url) {
+  if (arr == null || typeof (arr) == "undefined" || arr.length <= 0) {
+    return ''
+  }
+  var goodsAttr = arr[0][type]
+  var p = arrayEmpty(goodsAttr, value, url)
+
+  return p
+}
+
+function arrayToStr(arr, type) {
+  if (arr == null || typeof (arr) == "undefined" || arr.length <= 0) {
+    return ''
+  }
+  var str = arr.map(function (obj) {
+    return obj[type]
+  }).join(', ');
+  return str;
+}
+
+function strToArray(str) {
+  if (str == null || typeof (str) == "undefined" || str.length <= 0) {
+    return ''
+  }
+
+  // console.log("str="+ str.split(","))
+  return JSON.parse(str.split(","));
+}
+
+function strIndexOf(str) {
+  if (str == null || typeof (str) == "undefined" || str.length <= 0) {
+    return ''
+  }
+  return str.toString().indexOf('http') >= 0
+}
+
+function getToString(json) {
+  return json.toString()
+}
+
+// 回显数据字典（字符串数组）
+function selectDictLabels0(datas, value) {
+  console.log('value==' + value)
+  if (datas == null || typeof (datas) == "undefined") {
+    return ""
+  }
+  if (typeof (value) == "undefined" || value == null || value == '') {
+    return "" 
+  }
+  if (value == "1") {
+    return "审批中"
+  }
+
+  var actions = [];
+
+  datas.forEach(function (item) {
+    if (item.dictValue == ('' + value)) {
+      actions.push(item.dictLabel);
+    }
+  });
+
+  return actions.join('');
+}
+
+// 回显数据字典（字符串数组）
+function selectDictLabels(datas, value) {
+  console.log('value==' + value)
+  if (datas == null || typeof (datas) == "undefined") {
+    return ""
+  }
+  if (typeof (value) == "undefined" || value == null || value == '') {
+    return ""
+  }
+  var actions = [];
+
+  datas.forEach(function (item) {
+    if (item.dictValue == ('' + value)) {
+      actions.push(item.dictLabel);
+    }
+  });
+
+  return actions.join('');
+}
+
+function selectDictLabels2(datas, value) {
+  if (datas == null || typeof (datas) == "undefined") {
+    return ""
+  }
+  if (typeof (value) == "undefined" || value == null || value == '') {
+    return ""
+  }
+  var actions = [];
+
+  datas.forEach(function (item) {
+    if (item.value == ('' + value)) {
+      actions.push(item.label);
+    }
+  }); 
+  return actions.join('');
+}
+
+function selectDictLabels3(datas, index, value) {
+  if (datas == null || typeof (datas) == "undefined") {
+    return ""
+  }
+  if (typeof (value) == "undefined" || value == null || value == '') {
+    return ""
+  }
+
+  var pdate = []
+  var actions = [];
+  datas.forEach(function (item) {
+    if (item.value == ('' + index)) {
+      pdate.concat(item.children)
+      item.children.forEach(function (items) {
+        if (items.value == ('' + value)) {
+          actions.push(items.label);
+        }
+      });
+    }
+  });
+  // console.log('pdata=' + JSON.stringify(actions)) 
+  return actions.join('');
+}
+
+function selectDictLabels4(datas, field) {
+  if (datas == null || typeof (datas) == "undefined") {
+    return ""
+  }
+  var pdate = []
+  datas.forEach(function (e) {
+    pdate.push(e[field]);
+  })
+
+  return pdate.join(' ');
+}
+
+function strToArr(str) {
+  if (typeof str === "number") {
+    return str
+  }
+
+  if (typeof (str) == "undefined" || str == null || str == '') {
+    return []
+  }
+
+  //   console.log('str='+str)
+  return JSON.parse(str)
+}
+
+function removeQuotesFromEdges(str) {
+  if (typeof str === "number") {
+    return str
+  }
+  if (typeof (str) == "undefined" || str == null || str == '') {
+    return ""
+  }
+  // 正则表达式，匹配字符串开始和结束的双引号
+  var regex = getRegExp('"', 'g');
+  // 使用replace方法移除匹配到的双引号
+  return str.replace(regex, '');
+}
+
+// 银行卡四位一个空格 格式化
+function formatCardNumber(card) {
+  var cardNumber = '';
+  // 去除空格
+  for (var i = 0; i < card.length; i++) {
+    if (card[i] !== ' ') {
+      cardNumber += card[i];
+    }
+  }
+
+  // 每四位数字后添加一个空格
+  var formattedCardNumber = '';
+  for (var j = 0; j < cardNumber.length; j++) {
+    if (j > 0 && j % 4 === 0) {
+      formattedCardNumber += ' ';
+    }
+    formattedCardNumber += cardNumber[j];
+  }
+
+  return formattedCardNumber;
+}
+
+function getLastTenChars(str) {
+  if (typeof (str) == "undefined" || str == null || str == '') {
+    return ''
+  }
+  if (str.length > 20) {
+    return '...' + str.slice(-10);
+  }
+  return str
+}
+ 
+// function gets(){
+//   // WXS 中报错示例 
+//   const obj = {}// 不支持
+//   let obj2 = {}// 不支持
+//   var obj3 = {} // 支持
+//   JSON.stringify(obj3) // 不支持          
+// }
+
+function fToy(amount) {
+  if (amount == null) return '0.00';
+  var p = parseFloat(amount);
+  var amt = p / 100;
+  if (amt <= 0) {
+    return '0.00'
+  }
+  return amt.toFixed(2);
+}
+
+function getLastTenChars20(str) {
+  if (typeof (str) == "undefined" || str == null || str == '') {
+    return ''
+  }
+  if (str.length > 20) {
+    return '...' + str.slice(-20);
+  }
+  return str
+}
+ 
+// 字符串 格式化
+function formatSwiperList(amount, separator) {
+  if (amount == null) return '0';
+  
+  // 转为字符串
+  var str = amount.toString();
+  var parts = str.split('.');
+  var integerPart = parts[0];
+  var decimalPart = parts.length > 1 ? '.' + parts[1] : '';
+  
+  // 每三位加逗号（从后往前）
+  var result = '';
+  var counter = 0;
+  
+  for (var i = integerPart.length - 1; i >= 0; i--) {
+    counter++;
+    result = integerPart.charAt(i) + result;
+    
+    if (counter % 3 === 0 && i !== 0) {
+      result = ',' + result;
+    }
+  }
+  
+  return result + decimalPart;
+}
+
+function addStrings(num1, num2) {
+  return (parseInt(num1, 10) + parseInt(num2, 10)).toString();
+}
+
+function isToZ(num1) {
+  if (parseInt(num1) < 1) {
+    return false
+  } else {
+    return true
+  }
+}
+
+function getAccou(item) {
+  return item === 'P' ? '../static/personal.png' : '../static/enterprise.png'
+}
+
+function getAdd(index) {
+  return Number(index) + 1
+}
+
+//检测结果  
+function getResult(str) {
+  if (str == '0') {
+    return '合格'
+  } else if (str == '1') {
+    return '不合格'
+  } else {
+    return ''
+  }
+}
+
+function getType(str) {
+  if (str == '0') {
+    return '定性'
+  } else if (str == '1') {
+    return '定量'
+  } else if (str == '2') {
+    return '快检'
+  } else {
+    return ''
+  }
+}
+
+function formatPrice(price, type = 0) {
+  if (price.toString().indexOf('.') === -1) {
+    if (type == 0) {
+      return price
+    } else {
+      return '.00'
+    }
+  } 
+  // 确保为数字并固定小数位  
+  var parts = price.split('.');
+  if (type == 0) {
+    return parts[0]
+  } else {
+    return '.'+parts[1]
+  }
+}
+function parseTime(time) {
+  if (typeof(time) == "undefined" || time == null || time == '') {
+    return ''
+  }
+  return time.replace('T',' ')
+}
+// 挂账金额预警
+function getAmtWag(amount, warningAmt) {
+  // if (typeof(amount) == "undefined" || amount == null || amount == '') {
+  //   return ''
+  // } 
+  // var amount = Number.parseFloat(amountStr)
+  var warningAmt2 = warningAmt * 0.8 
+  if(amount >= warningAmt){
+    return '../../images/icon_overdue.png'
+  }else  if(amount >= warningAmt2){
+    return '../../images/icon_warning.png'
+  }
+  return '';
+}
+// x
+function formatymdhms(str) {
+  if (str.length !== 14) return str; // 非14位原样返回
+  var year = str.substring(0, 4);
+  var month = str.substring(4, 6);
+  var day = str.substring(6, 8);
+  var hour = str.substring(8, 10);
+  var minute = str.substring(10, 12);
+  var second = str.substring(12, 14);
+  return year + '-' + month + '-' + day + ' ' + hour + ':' + minute + ':' + second;
+}
+module.exports = {
+  formatDateTime: formatDateTime,
+  formatDateTimes: formatDateTimes,
+  formatymdhms: formatymdhms,
+  formatDate: formatDate,
+  isObjectEmpty: isObjectEmpty,
+  isArrayEmpty: isArrayEmpty,
+  arrayEmpty: arrayEmpty,
+  isArrayLengthEmpty: isArrayLengthEmpty,
+  selectDictLabels: selectDictLabels,
+  selectDictLabels2: selectDictLabels2,
+  selectDictLabels3: selectDictLabels3,
+  selectDictLabels4: selectDictLabels4,
+  arrayImgEmpty: arrayImgEmpty,
+  getDifferenceDay: getDifferenceDay,
+  arrayToStr: arrayToStr,
+  isNull: isNull,
+  getNull: getNull,
+  getNullStr: getNullStr,
+  getSeqRemark: getSeqRemark,
+  strToArr: strToArr,
+  strToArray: strToArray,
+  strIndexOf: strIndexOf,
+  formatCardNumber: formatCardNumber,
+  formatSwiperList: formatSwiperList,
+  addStrings: addStrings,
+  isToZ: isToZ,
+  getResult: getResult,
+  getType: getType,
+  getLastTenChars: getLastTenChars,
+  getLastTenChars20: getLastTenChars20,
+  getAccou: getAccou,
+  isStrEmpty: isStrEmpty,
+  getValues: getValues,
+  selectDictLabels0: selectDictLabels0,
+  removeQuotesFromEdges: removeQuotesFromEdges,
+  iconNull: iconNull,
+  getAdd: getAdd, 
+  getToString: getToString,
+  formStr: formStr,
+  formatPrice: formatPrice,
+  parseTime: parseTime,
+  getAmtWag: getAmtWag,
+  getNullAmount: getNullAmount,
+  formatDMDate: formatDMDate,
+  yToFixed: yToFixed,
+  fToy: fToy
+};

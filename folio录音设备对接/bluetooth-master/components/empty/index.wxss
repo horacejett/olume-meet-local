@@ -1,0 +1,9 @@
+.t-empty__image {
+  width: 240rpx !important;
+  height: 240rpx !important;
+
+}
+
+.bg {
+  padding-top: 50rpx;
+}

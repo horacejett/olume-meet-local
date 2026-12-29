@@ -1,0 +1,40 @@
+
+@import '../../../style/details.wxss';
+@import '../../../style/global.wxss';
+
+
+
+.goods-card {
+  background-color: #FFFFFF;
+  border-radius: 10rpx;
+  margin: 24rpx 24rpx 0rpx;
+}
+.t-btn1{
+  width: 200rpx;
+  --td-button-default-outline-color: #1470E5;
+  --td-button-default-outline-border-color: #1470E5;
+}
+
+.t-btn2{
+  width: 200rpx;
+  --td-button-default-outline-color: #212121;
+  --td-button-default-outline-border-color: #212121;
+}
+
+.t-btn3{
+  width: 200rpx;
+  --td-button-default-outline-color: #cccccc;
+  --td-button-default-outline-border-color: #cccccc;
+}
+
+.t-btn4{
+  width: 240rpx;
+  --td-button-default-outline-color: #fa550f;
+  --td-button-default-outline-border-color: #fa550f;
+}
+
+.t-btn5{
+  width: 240rpx;
+  --td-button-default-outline-color: #5fb446;
+  --td-button-default-outline-border-color: #5fb446;
+}

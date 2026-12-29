@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FunASR 性能验证</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: linear-gradient(160deg, #0f172a, #111827 55%, #172554);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 32px 20px 48px; }
+    h1 { margin: 0 0 8px; font-size: 1.8rem; }
+    .sub { color: var(--muted); margin-bottom: 24px; line-height: 1.6; }
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+    .card {
+      background: rgba(30, 41, 59, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 16px;
+      padding: 20px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1.05rem; }
+    label { display: block; font-size: 0.9rem; color: var(--muted); margin-bottom: 8px; }
+    input[type="file"] { width: 100%; }
+    button {
+      appearance: none;
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-size: 0.95rem;
+      cursor: pointer;
+      background: var(--accent);
+      color: #082f49;
+      font-weight: 600;
+    }
+    button.secondary { background: #334155; color: var(--text); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 10px;
+      margin-top: 16px;
+    }
+    .metric {
+      background: rgba(15, 23, 42, 0.65);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .metric .k { font-size: 0.78rem; color: var(--muted); }
+    .metric .v { font-size: 1.35rem; font-weight: 700; margin-top: 4px; }
+    .metric .v.ok { color: var(--ok); }
+    pre, .result {
+      white-space: pre-wrap;
+      word-break: break-word;
+      background: rgba(15, 23, 42, 0.65);
+      border-radius: 12px;
+      padding: 14px;
+      min-height: 120px;
+      line-height: 1.7;
+      margin: 12px 0 0;
+    }
+    .status { font-size: 0.9rem; color: var(--muted); margin-top: 8px; }
+    .pill {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      font-size: 0.82rem;
+      margin-right: 8px;
+    }
+    .live { border-left: 3px solid var(--accent); padding-left: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>FunASR 性能验证</h1>
+    <p class="sub">
+      离线模式使用 <span class="pill">SenseVoice + VAD + 说话人</span>（官方 benchmark：GPU 约 <strong>170× 实时</strong>）。
+      实时模式连接本机已运行的 FunASR streaming WebSocket（端口 10095）。
+    </p>
+
+    <div class="grid">
+      <section class="card">
+        <h2>1. 离线转写（测 RTF / 倍速）</h2>
+        <label for="file">上传 WAV / MP3 / M4A 等音频</label>
+        <input id="file" type="file" accept="audio/*" />
+        <div class="row">
+          <button id="runOffline">开始转写</button>
+          <button id="sampleBtn" class="secondary" type="button">下载官方样例</button>
+        </div>
+        <div class="metrics" id="offlineMetrics" hidden>
+          <div class="metric"><div class="k">音频时长</div><div class="v" id="mDur">-</div></div>
+          <div class="metric"><div class="k">处理耗时</div><div class="v" id="mProc">-</div></div>
+          <div class="metric"><div class="k">RTF</div><div class="v" id="mRtf">-</div></div>
+          <div class="metric"><div class="k">实时倍速</div><div class="v ok" id="mSpeed">-</div></div>
+        </div>
+        <div class="status" id="offlineStatus">等待上传…</div>
+        <div class="result" id="offlineText"></div>
+      </section>
+
+      <section class="card">
+        <h2>2. 实时麦克风（streaming WS）</h2>
+        <p class="status">WebSocket：<code id="wsUrl"></code></p>
+        <div class="row">
+          <button id="startMic">开始录音</button>
+          <button id="stopMic" class="secondary" disabled>停止</button>
+        </div>
+        <div class="status" id="streamStatus">需允许麦克风；要求本机 funasr_server 已在 10095 运行。</div>
+        <div class="result live" id="streamText"></div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const SAMPLE_URL = "https://isv-data.oss-cn-hangzhou.aliyuncs.com/ics/MaaS/ASR/test_audio/BAC009S0764W0121.wav";
+    const WS_BASE = `${location.protocol === "https:" ? "wss" : "ws"}://${location.hostname}:10095/ws/asr/streaming`;
+    document.getElementById("wsUrl").textContent = WS_BASE;
+
+    const offlineStatus = document.getElementById("offlineStatus");
+    const offlineText = document.getElementById("offlineText");
+    const offlineMetrics = document.getElementById("offlineMetrics");
+
+    document.getElementById("sampleBtn").addEventListener("click", async () => {
+      offlineStatus.textContent = "正在下载官方样例…";
+      const resp = await fetch(SAMPLE_URL);
+      const blob = await resp.blob();
+      const file = new File([blob], "sample.wav", { type: "audio/wav" });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      document.getElementById("file").files = dt.files;
+      offlineStatus.textContent = "样例已就绪，点击「开始转写」。";
+    });
+
+    document.getElementById("runOffline").addEventListener("click", async () => {
+      const input = document.getElementById("file");
+      if (!input.files?.length) {
+        offlineStatus.textContent = "请先选择音频文件。";
+        return;
+      }
+      const fd = new FormData();
+      fd.append("file", input.files[0]);
+      offlineStatus.textContent = "转写中…";
+      offlineText.textContent = "";
+      offlineMetrics.hidden = true;
+      try {
+        const t0 = performance.now();
+        const resp = await fetch("/api/transcribe", { method: "POST", body: fd });
+        const data = await resp.json();
+        const clientMs = performance.now() - t0;
+        if (!resp.ok) throw new Error(data.error || resp.statusText);
+        offlineText.textContent = data.text || "(无文本)";
+        document.getElementById("mDur").textContent = `${data.audioDurationSec ?? "-"} s`;
+        document.getElementById("mProc").textContent = `${data.processSec ?? "-"} s`;
+        document.getElementById("mRtf").textContent = data.rtf ?? "-";
+        document.getElementById("mSpeed").textContent = data.speedX ? `${data.speedX}×` : "-";
+        offlineMetrics.hidden = false;
+        offlineStatus.textContent = `完成（含网络往返 ${(clientMs / 1000).toFixed(2)} s）`;
+      } catch (err) {
+        offlineStatus.textContent = `失败: ${err.message}`;
+      }
+    });
+
+    // --- streaming mic ---
+    let ws = null;
+    let audioCtx = null;
+    let processor = null;
+    let mediaStream = null;
+    let batchId = 0;
+    let partialText = "";
+
+    function floatTo16BitPCM(float32Array) {
+      const out = new Int16Array(float32Array.length);
+      for (let i = 0; i < float32Array.length; i++) {
+        const s = Math.max(-1, Math.min(1, float32Array[i]));
+        out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+      return out;
+    }
+
+    function downsampleBuffer(buffer, sampleRate, outRate = 16000) {
+      if (outRate === sampleRate) return buffer;
+      const ratio = sampleRate / outRate;
+      const newLen = Math.round(buffer.length / ratio);
+      const result = new Float32Array(newLen);
+      let offset = 0;
+      for (let i = 0; i < newLen; i++) {
+        const next = Math.round((i + 1) * ratio);
+        let sum = 0, count = 0;
+        for (let j = offset; j < next && j < buffer.length; j++) { sum += buffer[j]; count++; }
+        result[i] = count ? sum / count : 0;
+        offset = next;
+      }
+      return result;
+    }
+
+    async function startStreaming() {
+      const streamStatus = document.getElementById("streamStatus");
+      const streamText = document.getElementById("streamText");
+      partialText = "";
+      streamText.textContent = "";
+      ws = new WebSocket(WS_BASE);
+      ws.binaryType = "arraybuffer";
+      await new Promise((resolve, reject) => {
+        ws.onopen = () => resolve();
+        ws.onerror = () => reject(new Error("WebSocket 连接失败"));
+      });
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "partial" && msg.text) {
+            partialText += msg.text;
+            streamText.textContent = partialText;
+          } else if (msg.type === "final" && msg.text) {
+            partialText += msg.text;
+            streamText.textContent = partialText;
+          } else if (msg.type === "error") {
+            streamStatus.textContent = `错误: ${msg.message || "unknown"}`;
+          } else if (msg.type === "ready") {
+            streamStatus.textContent = "已连接，正在录音…";
+          }
+        } catch (_) {}
+      };
+      ws.send(JSON.stringify({ type: "start", sample_rate: 16000, chunk_size: [0, 10, 5] }));
+
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioCtx = new AudioContext();
+      const source = audioCtx.createMediaStreamSource(mediaStream);
+      processor = audioCtx.createScriptProcessor(4096, 1, 1);
+      processor.onaudioprocess = (e) => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        const input = e.inputBuffer.getChannelData(0);
+        const pcm = floatTo16BitPCM(downsampleBuffer(input, audioCtx.sampleRate, 16000));
+        ws.send(pcm.buffer);
+      };
+      source.connect(processor);
+      processor.connect(audioCtx.destination);
+    }
+
+    async function stopStreaming() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        batchId += 1;
+        ws.send(JSON.stringify({ type: "flush", batch_id: batchId }));
+        ws.send(JSON.stringify({ type: "end" }));
+      }
+      processor?.disconnect();
+      audioCtx?.close();
+      mediaStream?.getTracks().forEach((t) => t.stop());
+      ws?.close();
+      ws = null;
+      document.getElementById("streamStatus").textContent = "已停止。";
+    }
+
+    document.getElementById("startMic").addEventListener("click", async () => {
+      document.getElementById("startMic").disabled = true;
+      document.getElementById("stopMic").disabled = false;
+      document.getElementById("streamStatus").textContent = "连接 streaming 服务…";
+      try {
+        await startStreaming();
+      } catch (err) {
+        document.getElementById("streamStatus").textContent = `启动失败: ${err.message}`;
+        document.getElementById("startMic").disabled = false;
+        document.getElementById("stopMic").disabled = true;
+      }
+    });
+
+    document.getElementById("stopMic").addEventListener("click", async () => {
+      await stopStreaming();
+      document.getElementById("startMic").disabled = false;
+      document.getElementById("stopMic").disabled = true;
+    });
+  </script>
+</body>
+</html>

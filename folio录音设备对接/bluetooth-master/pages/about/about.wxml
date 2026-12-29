@@ -1,0 +1,15 @@
+<!--pages/about/about.wxml-->
+<view class="flex-col-center flex-align-space" style="height: 100vh;">
+
+  <view class="flex-col-center pd-30">
+    <image  class="mg-30" style="width: 240rpx; height: 240rpx;" src="../../images/login_logo.png"></image>
+    <view class="mg-30 text-black-6 " style="text-indent: 2em;">智能录音小程序是一款集高清录音、语音转文字、智能编辑于一体的便捷工具。无论会议记录、课堂笔记还是灵感捕捉，只需一键启动，即可自动识别并转换为可编辑文本，支持多语言识别与重点标记。内置智能降噪和云端备份功能，让您的录音更清晰、管理更轻松。小巧轻量，即用即走，助您高效记录每一个重要瞬间。。</view>
+  </view>
+ 
+  <view class="flex-col-center  version-class">
+    <text>ICP备案号：陕ICP备20011237号-3X </text>
+    <text>Copyright@2025 版本号：V{{versionName}}</text>
+    <text>西安禾智数融信息技术有限公司</text>
+  </view>
+
+</view>

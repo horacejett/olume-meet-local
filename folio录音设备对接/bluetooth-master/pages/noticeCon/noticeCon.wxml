@@ -1,0 +1,12 @@
+<!--pageT/pages/noticeCon/index.wxml-->
+<wxs module="filterWxs" src="../../filters/filterWxs.wxs"></wxs>
+<view>
+  <view class="flex-col" style="margin: 30rpx; font-size: 30rpx; color: #333;">
+    <view class=" flex-row-center" style="font-size: 40rpx;font-weight: bold;color: #1E1E1E;">{{filterWxs.isNull(obj.title)}}</view>
+    <view class="flex-row flex-justify-space text-normal ft-24 pd-24 border-ccc-sy4" >
+      <text> {{filterWxs.isNull(obj.sender)}} </text>
+      <text style="margin-left: 30rpx;"> {{filterWxs.isNull(obj.publishTime)}} </text>
+    </view>
+    <view style="text-indent: 2ch; margin-top: 60rpx;color: #393939; font-size: 30rpx;"> {{filterWxs.isNull(obj.content)}} </view>
+  </view>
+</view>

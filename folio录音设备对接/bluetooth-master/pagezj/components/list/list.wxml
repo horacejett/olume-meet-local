@@ -1,0 +1,38 @@
+<wxs module="filterWxs" src="../../../filters/filterWxs.wxs"></wxs>
+
+<view class="goods-card" >
+  <view class="flex-row flex-justify-space pd-30 input-border-bottom" bind:tap="dataClick">
+    <text class="ft-36 text-black fw-500" slot="title">{{obj.goodsname}}</text>
+    <text class="ft-28 text-black"  slot="note"> {{obj.checktime}}</text>
+  </view>
+  <view class="flex-row-align-center flex-justify-space pd-30">
+    <view class="flex-col">
+      <view class="flex-row align-items-baseline ft-30 text-black">
+        <text class="ft-42 text-black fw-bold"  >{{obj.checkitem}}</text> 
+      </view>
+      <text class="fw-500 ft-34 text-gray-0">检测项目</text>
+    </view>
+    <view class="flex-col">
+      <view class="flex-row align-items-baseline" style="font-size: 30rpx; color:#000 ;">
+        <text class="ft-42 text-black fw-bold">{{obj.samplesource}}</text>
+      </view>
+      <text class="fw-500 ft-34 text-gray-0">来源</text>
+    </view>
+    <view class="flex-col">
+      <view class="flex-row align-items-baseline" style="font-size: 30rpx; color:#000 ;">
+        <text  class="ft-42 text-black fw-bold" style=" color:#F86E1B;">{{filterWxs.selectDictLabels2(checkState, obj.checkresult)}}</text>
+      </view>
+      <text class="fw-500 ft-34 text-gray-0"  >检测结果</text>
+    </view>
+  </view> 
+  <!-- <view style="text-align: end;" class="pd-30"> 
+    <t-button size="small" style="width: 180rpx;" shape="round" bind:tap="bgClick" t-class="t-button {{obj.isCheck == '1'? 't-btn1':'t-btn3'}} t-button-success">检测报告</t-button> 
+    <t-button size="small" style="width: 180rpx; margin-left: 30rpx;" shape="round" bind:tap="detailsClick" t-class="t-button">详  情</t-button>
+  </view> -->
+  <view  style="text-align: end;"  class="pd-30">
+    <!-- <t-button class="mrg-15" t-class="t-button {{obj.qualifiedUrl? 't-btn5':'t-btn4'}}" size="small" shape="round" variant="outline" bind:tap="isClick" >承诺达标合格证</t-button> -->
+    <!-- <t-button size="small" style="width: 240rpx;" t-class="t-button {{obj.qualifiedUrl? 't-btn5':'t-btn4'}}" shape="round" bind:tap="isClick" >承诺达标合格证</t-button>  -->
+    <t-button size="small" style="width: 180rpx; margin-left: 20rpx;" shape="round" bind:tap="bgClick" t-class="t-button {{obj.isCheck == '1'? 't-btn1':'t-btn3'}} t-button-success">检测报告</t-button> 
+    <t-button size="small" style="width: 140rpx; margin-left: 20rpx;" shape="round" bind:tap="detailsClick" t-class="t-button">详  情</t-button>
+  </view>
+</view>

@@ -1,0 +1,38 @@
+<view class="flex-col" style="height: 100vh;">
+  <!-- <t-navbar t-class="custom-navbar" title-max-length="20" title="登录" left-arrow  bind:go-back="onGoBack">
+</t-navbar> -->
+  <view class="flex-col-center" style="flex: 1;">
+    <image style="width: 240rpx; height: 240rpx;" src="../../images/login_logo.png"></image>
+
+    <view  class="flex-col login-container">
+      <view class="flex-col flex-align-center" style="margin-top: 60rpx;"> 
+        <t-button  disabled="{{isDisabled}}" block class="btn-class" size="medium" shape="round" open-type="{{isChecked ? 'getPhoneNumber' : ''}}" bind:tap="btnClick" bindagreeprivacyauthorization="handleAgreePrivacyAuthorization" bindgetphonenumber="getPhoneNumber">微信一键登录</t-button> 
+      </view>
+    </view>
+
+    <view wx:if="{{false}}" class="flex-col login-container">
+      <t-input placeholder="请输入手机号" value="{{username}}" name="username"  borderless="true" t-class="login-input-bg f-t-input-bg" bindchange="onChangUser" type="number" clearable></t-input>
+      <!-- <t-input placeholder="请输入密码" value="{{password}}" name="password" type="password"  maxlength="18" borderless="true" t-class="login-input-bg" bindchange="onChangPsw" clearable ></t-input> -->
+      <t-input placeholder="请输入验证码" value="{{password}}" name="password"  type="number"  maxlength="18" borderless="true" t-class="login-input-bg f-t-input-bg" bindchange="onChangPsw" clearable >
+        <view slot="suffix" style="display: flex; align-items: center">
+          <view class="suffix--line"></view>
+          <view class="verify" aria-role="button" bind:tap="sendCodeClick"> {{getCodeText}} </view>
+        </view>
+      </t-input>
+   
+      <view class="flex-row flex-justify-center ">
+        <t-button size="medium" shape="round" bind:tap="getSysLogin" style="width: 100%; margin-top: 60rpx;" t-class="t-button">登 录</t-button>
+      </view>
+
+      <!-- <view class="text-warn mt-30 ft-28" style="text-align: end;" bind:tap="getToggle" data-type="0">切换登录方式</view> -->
+    </view> 
+  </view>
+  <view class="flex-row version-class">
+    <t-radio class="t-class" value="aggerss" borderless="true" placement="left"  bind:change="onRadioChange" label="已阅读并同意" />
+    <text style="color:#F4405D" bind:tap="userClick">《用户协议》</text> 
+    <text style="color:#F4405D" bind:tap="arrgClick">《隐私政策》</text>
+  </view>
+
+  <windos-cf-dialong info="{{dialogInfo}}" visible="{{visible}}" types="{{result}}" bind:chAffirm="onDialogChange"></windos-cf-dialong>
+
+</view>

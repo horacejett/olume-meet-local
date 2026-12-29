@@ -1,0 +1,11 @@
+/* pages/about/about.wxss */
+.version-class {
+  width: 100%;
+  height: 200rpx;
+  margin-bottom: 80rpx;
+  padding-bottom: 20rpx;
+  font-size: 22rpx;
+  color: #666666;
+  align-items: center;
+  justify-content: center;
+}

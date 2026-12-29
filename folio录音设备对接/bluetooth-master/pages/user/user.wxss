@@ -1,0 +1,78 @@
+/* pageO/components/home/page2/index.wxss */
+@import '../../style/details.wxss';
+@import '../../style/global.wxss';
+
+.page-bg {
+  box-sizing: border-box;
+  padding-bottom: calc(env(safe-area-inset-bottom) + env(safe-area-inset-top) + 102rpx);
+}
+
+.mine-head {
+  background: linear-gradient(185deg,  #ffffff,#f5f5f5);
+}
+
+.avatar-wrapper {
+  padding: 0;
+  width: 120rpx;
+  height: 120rpx;
+  border-radius: 60rpx;
+  background-color: #00000000;
+  border: 0rpx solid #00000000;
+}
+
+.icon-color {
+  --td-cell-left-icon-color: #000;
+  --td-cell-left-icon-font-size: 42rpx; 
+  --td-cell-title-color: #000;
+  --td-cell-title-font-size: 28rpx;
+}
+
+.td-navbar-color {
+  --td-navbar-color: #000000;
+  --td-navbar-bg-color: #00000000;
+}
+
+.head-info {
+  flex: 1;
+  padding: 5rpx 0rp;
+  margin-left: 20rpx;
+}
+
+.head-info text {
+  font-size: 40rpx;
+  font-family: PingFang SC;
+  font-weight: bold;
+  color: #000000;
+  margin-left: 5rpx;
+}
+.t-tag-class{
+  color: #A13F09;
+  background: linear-gradient(90deg, #FABF30 0%, #FA7C30 100%);
+}
+.t-tag-nol-class{
+  color: #999999;
+  background: #eeeeee;
+}
+.t-class-text{
+  --td-grid-item-text-small-font-size:32rpx;
+  --td-grid-item-text-color: #000000;
+  --td-grid-item-text-padding-top: 0rpx;
+}
+.t-class-grid{
+  --td-grid-bg-color:#ffffff;
+  --td-grid-item-bg-color:#00000000;
+  border-radius: 8rpx;
+  margin: 30rpx;
+}
+.cell-class{
+  border-radius: 8rpx;
+  --td-cell-note-color: var(--td-theme-color);
+  --td-cell-note-font-size: 24rpx;
+}
+.o-mine-img {
+  width: 700rpx;
+  height: 160rpx;
+  background: linear-gradient(249deg, #F7AC63, #F9D9AF);
+  border-radius: 20rpx;
+  margin: 25rpx;
+}

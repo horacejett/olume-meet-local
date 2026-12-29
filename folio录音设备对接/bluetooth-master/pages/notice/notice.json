@@ -1,0 +1,11 @@
+{
+  "navigationBarTitleText": "公告",
+  "backgroundTextStyle": "light", 
+  "navigationStyle": "default",  
+  "enablePullDownRefresh": false,
+  "disableScroll": true,
+  "usingComponents": {
+    "t-sticky": "/miniprogram_npm/tdesign-miniprogram/sticky/sticky",
+    "empty":"/components/empty/index"
+  }
+}

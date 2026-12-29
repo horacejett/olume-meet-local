@@ -1,0 +1,43 @@
+# 生产环境模型服务依赖（在 server/venv 中安装: pip install -r requirements-models.txt）
+# 与 requirements.txt 一起使用，先装 requirements.txt 再装本文件
+#
+# 安装后可选预下载模型（避免首次启动时下载超时）:
+#   ./scripts/install_models.sh
+# 或仅预下载会议总结 LLM:
+#   python scripts/download_llm_model.py
+# 国内网络可设: export HF_ENDPOINT=https://hf-mirror.com
+
+# 实时 ASR（Qwen3-ASR，qwen-asr-serve 端口 8000）
+# 安装: pip install "qwen-asr[vllm]>=0.0.6"
+# 预下载模型（国内可设 HF_ENDPOINT=https://hf-mirror.com）:
+#   python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3-ASR-1.7B')"
+# 启动: qwen-asr-serve Qwen/Qwen3-ASR-1.7B --host 0.0.0.0 --port 8000
+# 不预设显存占用比例，使用 vLLM 默认策略。
+qwen-asr[vllm]>=0.0.6
+
+# 离线 ASR + 说话人分离（FunASR 服务端口 10095）
+# 新架构中 FunASR 用于 VAD + 分句 + 标点 + 窗口内 spk 分组
+funasr[all]>=1.0.0
+
+# Speaker embedding 模型（ERes2NetV2，替换 cam++ 提升跨窗口一致性）
+# 通过 ModelScope pipeline 加载 iic/speech_eres2netv2_sv_zh-cn_16k-common
+# 注意：modelscope 基础包不含 pipeline 运行时依赖，必须装 [framework] extra
+# 否则缺 simplejson/sortedcontainers/addict 等，导致 /health 503
+modelscope[framework]
+soundfile
+
+# Qwen3-ForcedAligner-0.6B（精确字/词级时间戳对齐）
+# 可选: 独立 aligner_server.py 加载，或通过 vLLM 代理
+# 预下载模型:
+#   python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3-ForcedAligner-0.6B')"
+# 启动: python model_services/aligner_server.py  (默认端口 10096)
+# 或通过 vLLM: 设置 VLLM_ALIGNER_ENDPOINT 环境变量
+
+# 会议总结 LLM（summary_server 端口 8001，transformers 原生推理）
+# device_map 需要 accelerate
+# INT4 / INT8 量化加载需要 bitsandbytes
+# 也供 aligner_server.py 本地 transformers 推理使用
+transformers>=5,<6
+torch
+accelerate
+bitsandbytes

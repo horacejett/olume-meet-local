@@ -1,0 +1,14 @@
+{
+  "navigationBarTitleText": "设备信息",
+  "backgroundTextStyle": "light",  
+  "navigationStyle": "default",
+  "enablePullDownRefresh": false,
+  "disableScroll": true,
+  "usingComponents": {
+    "empty": "/components/empty/index",
+    "list": "../../components/list/list",
+    "list-popup":"/components/list-popup/list-popup",
+    "t-sticky": "/miniprogram_npm/tdesign-miniprogram/sticky/sticky",
+    "is-login": "/components/is-login/is-login"
+  }
+}

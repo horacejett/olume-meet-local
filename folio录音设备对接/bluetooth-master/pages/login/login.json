@@ -1,0 +1,10 @@
+{
+  "navigationBarTitleText": "登录",
+  "backgroundTextStyle": "light", 
+  "navigationStyle": "default",
+  "navigationBarBackgroundColor": "#fff",
+  "navigationBarTextStyle": "black",
+  "usingComponents": {
+    "windos-cf-dialong": "/components/windos-cf-dialong/windos-cf-dialong"
+  }
+}

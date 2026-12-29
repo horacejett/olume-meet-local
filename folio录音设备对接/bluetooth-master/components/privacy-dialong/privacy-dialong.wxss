@@ -1,0 +1,4 @@
+/* components/privacy-dialong/privacy-dialong.wxss */
+.btn-class{
+  --td-button-default-bg-color: var(--td-theme-color);
+}

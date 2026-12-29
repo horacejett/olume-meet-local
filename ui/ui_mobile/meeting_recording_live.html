@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>当前会议 - 正在录音</title>
+<!-- Tailwind CSS CDN -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'brand-blue': '#0b50da',
+            'brand-red': '#F04B4B',
+            'bg-light': '#F7F9FC',
+            'timer-purple': '#4D5DFA',
+          },
+          borderRadius: {
+            'xl': '1rem',
+            '2xl': '1.5rem',
+          }
+        }
+      }
+    }
+  </script>
+<style data-purpose="custom-animations">
+    /* Simple animation for the recording dot */
+    @keyframes pulse-red {
+      0% { opacity: 1; }
+      50% { opacity: 0.4; }
+      100% { opacity: 1; }
+    }
+    .recording-dot {
+      animation: pulse-red 1.5s infinite ease-in-out;
+    }
+    /* Waveform visual simulation */
+    .waveform-bar {
+      width: 4px;
+      border-radius: 2px;
+      background-color: #A5B4FC;
+    }
+  </style>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/></head>
+<body class="bg-bg-light min-h-screen font-sans text-gray-900 overflow-x-hidden">
+<!-- BEGIN: MainContainer -->
+<main class="flex flex-col p-4 gap-4 max-w-md mx-auto h-screen pb-24">
+<!-- BEGIN: MeetingHeader -->
+<header class="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 cursor-pointer" data-purpose="meeting-info-card" onclick="window.location.href='meeting_detail_summary.html'">
+<div class="flex items-center justify-between mb-4">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-brand-blue">
+<svg class="h-5 w-5" fill="currentColor" viewbox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+<path clip-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" fill-rule="evenodd"></path>
+</svg>
+</div>
+<div>
+<h1 class="text-base font-bold text-gray-800" style="">当前会议</h1>
+<p class="text-xs text-gray-400" style="">点击查看/折叠详情</p>
+</div>
+</div>
+<svg class="h-5 w-5 text-gray-300" fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M5 15l7-7 7 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<div class="flex gap-8">
+<div>
+<p class="text-xs text-gray-400 mb-1" style="">会议名称</p>
+<p class="text-sm font-semibold text-gray-800" style="">2024年Q3季度战略规划讨论会</p>
+</div>
+<div>
+<p class="text-xs text-gray-400 mb-1" style="">任务类型</p>
+<p class="text-sm font-semibold text-gray-800" style="">实时记录与总结</p>
+</div>
+</div>
+</header>
+<!-- END: MeetingHeader -->
+<!-- BEGIN: TimerSection -->
+<section class="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-3xl p-8 flex flex-col items-center justify-center shadow-inner" data-purpose="timer-display">
+<div class="flex items-center gap-2 mb-4">
+<span class="recording-dot w-2 h-2 bg-red-500 rounded-full"></span>
+<span class="text-xs font-medium text-indigo-400 tracking-wider" style="">正在安全录音中</span>
+</div>
+<div class="text-6xl md:text-7xl font-bold text-timer-purple tracking-tighter" style="font-family: monospace;">
+        00:15:24
+      </div>
+</section>
+<!-- END: TimerSection -->
+<!-- BEGIN: WaveformVisual -->
+<!-- END: WaveformVisual -->
+<!-- BEGIN: TranscriptSection -->
+<section class="flex-1 space-y-4 overflow-y-auto mb-4" data-purpose="real-time-transcript">
+<!-- Speaker 1 -->
+<div class="flex gap-3">
+<div class="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0 text-brand-blue font-bold" style="">
+          李
+        </div>
+<div class="bg-white p-4 rounded-tr-2xl rounded-br-2xl rounded-bl-2xl shadow-sm border border-gray-50">
+<div class="flex items-center gap-2 mb-1">
+<span class="text-xs font-bold text-gray-500" style="">李总 (发言人1)</span>
+<span class="text-[10px] text-gray-300" style="">00:14:10</span>
+</div>
+<p class="text-sm leading-relaxed text-gray-700" style="">
+            关于数据安全这一块，我们必须坚持本地化部署，特别是政企客户的会议纪要，绝对不能上传到公有云。
+          </p>
+</div>
+</div>
+<!-- Speaker 2 -->
+<div class="flex gap-3">
+<div class="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center flex-shrink-0 text-indigo-500 font-bold" style="">
+          王
+        </div>
+<div class="bg-white p-4 rounded-tr-2xl rounded-br-2xl rounded-bl-2xl shadow-sm border border-gray-50">
+<div class="flex items-center gap-2 mb-1">
+<span class="text-xs font-bold text-gray-500" style="">王工 (发言人2)</span>
+<span class="text-[10px] text-gray-300" style="">00:14:55</span>
+</div>
+<p class="text-sm leading-relaxed text-gray-700" style="">
+            是的，目前的离线引擎已经可以实现毫秒级的实时转写响应，完全可以满足需求。
+          </p>
+</div>
+</div>
+</section>
+<!-- END: TranscriptSection -->
+</main>
+<!-- END: MainContainer -->
+<!-- BEGIN: BottomActionButtons -->
+<footer class="fixed bottom-0 left-0 right-0 bg-bg-light/80 backdrop-blur-md p-6 flex justify-around items-center gap-4 z-50">
+<button class="flex-1 bg-brand-blue hover:bg-blue-600 text-white font-bold py-4 px-6 rounded-full flex items-center justify-center gap-2 transition-all shadow-lg active:scale-95" onclick="window.location.href='meeting_ai_chat.html'" style="">
+<span class="material-symbols-outlined text-2xl">priority_high</span>
+<span class="" style="">开始重点</span>
+</button>
+<button class="flex-1 text-white font-bold py-4 px-6 rounded-full flex items-center justify-center gap-2 transition-all shadow-lg active:scale-95 bg-brand-blue hover:bg-blue-700" onclick="window.location.href='meeting_detail_summary.html'" style="">
+<span class="material-symbols-outlined text-2xl">call_end</span>
+<span class="" style="">结束会议</span>
+</button>
+</footer>
+<!-- END: BottomActionButtons -->
+</body></html>

@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html class="" lang="zh-CN">
+
+<head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <title>实时转录 - 智能会议助手</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Arimo:wght@300;400;500;600;700&amp;family=Noto+Sans+SC:wght@300;400;500;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap"
+        rel="stylesheet" />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+        rel="stylesheet" />
+    <script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#4F46E5",
+                        "indigo-custom": "#4F46E5",
+                        "authority-red": "#EF4444",
+                        "background-light": "#f6f6f8",
+                        "background-dark": "#111521",
+                        "slate-custom": "#64748b", // Slate-500
+                    },
+                    fontFamily: {
+                        "display": ["Arimo", "Noto Sans SC", "sans-serif"],
+                        "mono": ["JetBrains Mono", "monospace"],
+                    },
+                    borderRadius: {
+                        "DEFAULT": "0.5rem",
+                        "lg": "1rem",
+                        "xl": "1.5rem",
+                        "full": "9999px"
+                    },
+                },
+            },
+        }
+    </script>
+    <style type="text/tailwindcss">
+        @layer base {
+            body {
+                font-family: Arimo, "Noto Sans SC", sans-serif;
+                -webkit-font-smoothing: antialiased;
+                -moz-osx-font-smoothing: grayscale;
+                color: #475569; /* slate-600 */
+                background: linear-gradient(135deg, #E8EDFF 0%, #DFF1FF 50%, #E2FAF2 100%);
+                background-attachment: fixed;
+                overflow-x: hidden;
+            }
+            .dark body {
+                color: #CBD5E1; /* slate-300 */
+                background: linear-gradient(135deg, #0B1020 0%, #0B1220 45%, #020617 100%);
+                background-attachment: fixed;
+            }
+        }
+        .bg-orb {
+            position: fixed;
+            border-radius: 50%;
+            filter: blur(60px);
+            z-index: -1;
+            opacity: 0.6;
+            animation: orb-drift 12s ease-in-out infinite alternate;
+        }
+        @keyframes orb-drift {
+            0%   { transform: translate(0, 0) scale(1); }
+            33%  { transform: translate(30px, -20px) scale(1.08); }
+            66%  { transform: translate(-20px, 30px) scale(0.95); }
+            100% { transform: translate(15px, 15px) scale(1.04); }
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.40);
+            backdrop-filter: blur(30px);
+            -webkit-backdrop-filter: blur(30px);
+            border: 1px solid rgba(255, 255, 255, 0.40);
+            box-shadow: 0 8px 32px rgba(31, 38, 135, 0.07);
+        }
+        .dark .glass-panel {
+            background: rgba(15, 23, 42, 0.45);
+            border-color: rgba(255, 255, 255, 0.10);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+        }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.30);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.30);
+        }
+        .dark .glass-card {
+            background: rgba(15, 23, 42, 0.35);
+            border-color: rgba(255, 255, 255, 0.08);
+        }
+        .speaker-avatar {
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.45);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+        .dark .speaker-avatar {
+            border-color: rgba(255, 255, 255, 0.12);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+        }
+        .speaker-avatar:hover {
+            transform: scale(1.08);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
+        }
+        .dark .speaker-avatar:hover {
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+        }
+        .avatar-indigo {
+            background: rgba(238, 237, 254, 0.65);
+        }
+        .dark .avatar-indigo {
+            background: rgba(129, 140, 248, 0.12);
+        }
+        .avatar-amber {
+            background: rgba(250, 238, 218, 0.65);
+        }
+        .dark .avatar-amber {
+            background: rgba(252, 191, 73, 0.12);
+        }
+        .avatar-emerald {
+            background: rgba(225, 243, 238, 0.65);
+        }
+        .dark .avatar-emerald {
+            background: rgba(52, 211, 153, 0.12);
+        }
+        .avatar-rose {
+            background: rgba(251, 234, 240, 0.65);
+        }
+        .dark .avatar-rose {
+            background: rgba(251, 113, 133, 0.12);
+        }
+        .nav-glass {
+            background: rgba(255, 255, 255, 0.55);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.25);
+            position: sticky;
+            top: 0;
+            z-index: 50;
+        }
+        .dark .nav-glass {
+            background: rgba(2, 6, 23, 0.55);
+            border-bottom-color: rgba(255, 255, 255, 0.08);
+        }
+        .wave-container {
+            @apply flex items-center justify-center gap-1.5 h-16;
+        }
+        .wave-bar {
+            @apply w-1 bg-indigo-custom rounded-lg;
+            animation: pulse-height 1.5s ease-in-out infinite;
+        }
+        @keyframes pulse-height {
+            0%, 100% { height: 12px; opacity: 0.5; }
+            50% { height: 48px; opacity: 1; }
+        }
+        .btn-authority {
+            @apply relative overflow-hidden bg-authority-red text-white font-bold transition-all duration-300;
+            background-image: linear-gradient(135deg, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0) 100%);
+        }
+        .btn-authority:hover {
+            @apply brightness-110 shadow-lg;
+            transform: translateY(-1px);
+        }
+        .transcription-cursor {
+            @apply inline-block w-[2px] h-[1.2em] bg-indigo-custom ml-1 align-middle;
+            animation: blink 1s step-end infinite;
+        }
+        @keyframes blink {
+            50% { opacity: 0; }
+        }
+
+        /* ── AI 纠偏中 动效指示器 ── */
+        .transcribing-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            width: fit-content;
+            max-width: min(360px, 100%);
+            min-height: 34px;
+            padding: 7px 12px;
+            border-radius: 12px;
+            background: rgba(99, 102, 241, 0.08);
+            border: 1px solid rgba(99, 102, 241, 0.14);
+            box-shadow: 0 8px 22px rgba(79, 70, 229, 0.08);
+        }
+        .dark .transcribing-indicator {
+            background: rgba(99, 102, 241, 0.10);
+            border-color: rgba(99, 102, 241, 0.18);
+        }
+        .transcribing-logo {
+            position: relative;
+            width: 28px;
+            height: 28px;
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .transcribing-logo-icon {
+            font-size: 22px;
+            color: #6366F1;
+            animation: transcribing-breathe 2s ease-in-out infinite;
+            position: relative;
+            z-index: 2;
+        }
+        .transcribing-logo-ring {
+            position: absolute;
+            inset: -4px;
+            border-radius: 50%;
+            border: 2px solid rgba(99, 102, 241, 0.25);
+            animation: transcribing-ring 2s ease-in-out infinite;
+        }
+        .transcribing-logo-dots {
+            position: absolute;
+            inset: -8px;
+            border-radius: 50%;
+            border: 1.5px dashed rgba(99, 102, 241, 0.15);
+            animation: transcribing-spin 4s linear infinite;
+        }
+        @keyframes transcribing-breathe {
+            0%, 100% { transform: scale(1); opacity: 0.85; }
+            50% { transform: scale(1.12); opacity: 1; }
+        }
+        @keyframes transcribing-ring {
+            0%, 100% { transform: scale(1); opacity: 0.4; }
+            50% { transform: scale(1.18); opacity: 0.8; }
+        }
+        @keyframes transcribing-spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .transcribing-text {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            min-width: 0;
+        }
+        .transcribing-label {
+            font-size: 12px;
+            font-weight: 700;
+            color: #6366F1;
+            letter-spacing: 0.02em;
+        }
+        .dark .transcribing-label {
+            color: #A5B4FC;
+        }
+        .transcribing-sub {
+            font-size: 10px;
+            color: #94A3B8;
+            letter-spacing: 0.03em;
+        }
+        .dark .transcribing-sub {
+            color: #64748B;
+        }
+        .transcribing-wave {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            margin-left: 6px;
+        }
+        .transcribing-wave-bar {
+            width: 3px;
+            border-radius: 999px;
+            background: #6366F1;
+            animation: transcribing-wave-anim 1.2s ease-in-out infinite;
+        }
+        @keyframes transcribing-wave-anim {
+            0%, 100% { height: 4px; opacity: 0.4; }
+            50% { height: 14px; opacity: 1; }
+        }
+
+        /* ── 纠偏完成 文字淡入 ── */
+        .transcript-text-reveal {
+            animation: text-fade-in 0.9s ease-out 0.18s both;
+        }
+        .transcript-bubble-reveal {
+            animation: bubble-soft-reveal 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+
+        /* ── 会议名称可编辑 ── */
+        #meetingTitle {
+            outline: none;
+            border-bottom: 2px solid transparent;
+            transition: border-color .2s, background .2s;
+            border-radius: 4px;
+            padding: 0 4px;
+            margin: 0 -4px;
+        }
+        #meetingTitle:hover {
+            border-bottom-color: rgba(99,102,241,.25);
+            background: rgba(99,102,241,.04);
+        }
+        .dark #meetingTitle:hover {
+            background: rgba(129,140,248,.08);
+        }
+        #meetingTitle:focus {
+            border-bottom-color: #6366F1;
+            background: rgba(99,102,241,.06);
+        }
+        .dark #meetingTitle:focus {
+            background: rgba(129,140,248,.12);
+        }
+        @keyframes text-fade-in {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes bubble-soft-reveal {
+            from {
+                opacity: 0;
+                transform: translateY(10px) scale(0.985);
+                filter: blur(2px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+                filter: blur(0);
+            }
+        }
+        .secondary-text {
+            @apply text-slate-custom dark:text-slate-400 text-sm;
+        }
+
+        .offline-transcription-stream,
+        .realtime-transcription-stream {
+            display: flex;
+            flex-direction: column;
+        }
+        .realtime-transcription-stream {
+            background: rgba(191, 219, 254, 0.32);
+        }
+        .dark .realtime-transcription-stream {
+            background: rgba(30, 41, 59, 0.35);
+        }
+        .transcript-item {
+            flex-shrink: 0;
+        }
+        .transcript-speaker-meta {
+            white-space: nowrap;
+        }
+        .transcript-bubble {
+            padding: 11px 14px;
+            border-radius: 16px;
+            background: rgba(255, 255, 255, 0.16);
+            border: 1px solid rgba(255, 255, 255, 0.30);
+            box-shadow: 0 8px 18px rgba(15, 23, 42, 0.035);
+        }
+        .dark .transcript-bubble {
+            background: rgba(30, 41, 59, 0.22);
+            border-color: rgba(255, 255, 255, 0.08);
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.12);
+        }
+        .realtime-transcription-stream .transcript-bubble {
+            margin-right: 0.75rem;
+        }
+        .speaker-resolving {
+            width: 3rem;
+            height: 2.25rem;
+            display: flex;
+            align-items: flex-start;
+            justify-content: center;
+        }
+        .speaker-resolving-avatar {
+            width: 36px;
+            height: 36px;
+            object-fit: contain;
+            display: block;
+        }
+        .transcript-bottom-focus {
+            flex: 0 0 48px;
+            pointer-events: none;
+        }
+
+        .dark .text-slate-900,
+        .dark .text-slate-800,
+        .dark .text-slate-700 {
+            color: #E2E8F0 !important;
+        }
+        .dark .text-slate-600,
+        .dark .text-slate-500 {
+            color: #CBD5E1 !important;
+        }
+        .dark .text-slate-400 {
+            color: #94A3B8 !important;
+        }
+
+        /* ── 重点段：边界与悬浮控制 ── */
+        .focus-boundary {
+            @apply flex items-center gap-3 px-4 py-3 rounded-xl border;
+            background: rgba(255, 255, 255, 0.45);
+            border-color: rgba(239, 68, 68, 0.22);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+        }
+        .dark .focus-boundary {
+            background: rgba(15, 23, 42, 0.45);
+            border-color: rgba(239, 68, 68, 0.28);
+        }
+        .focus-boundary-badge {
+            @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-extrabold tracking-wider uppercase;
+            color: #991B1B; /* red-800 */
+            background: rgba(239, 68, 68, 0.12);
+            border: 1px solid rgba(239, 68, 68, 0.18);
+        }
+        .dark .focus-boundary-badge {
+            color: #FCA5A5; /* red-300 */
+            background: rgba(239, 68, 68, 0.12);
+            border-color: rgba(239, 68, 68, 0.22);
+        }
+        .focus-active-outline {
+            box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.16) inset;
+        }
+        .focus-segment-row .transcript-bubble,
+        .focus-segment-row .transcribing-indicator {
+            border-color: rgba(239, 68, 68, 0.32) !important;
+            background: rgba(239, 68, 68, 0.06) !important;
+        }
+        .dark .focus-segment-row .transcript-bubble,
+        .dark .focus-segment-row .transcribing-indicator {
+            border-color: rgba(239, 68, 68, 0.4) !important;
+            background: rgba(239, 68, 68, 0.12) !important;
+        }
+        .btn-danger {
+            @apply relative overflow-hidden text-white font-bold transition-all duration-300;
+            background: linear-gradient(135deg, #EF4444 0%, #DC2626 100%);
+        }
+        .btn-danger:hover {
+            @apply brightness-110 shadow-lg;
+            transform: translateY(-1px);
+        }
+        .hold-ring {
+            position: absolute;
+            inset: -3px;
+            border-radius: 9999px;
+            border: 2px solid rgba(239, 68, 68, 0.25);
+            opacity: 0;
+            transform: scale(0.96);
+            pointer-events: none;
+            transition: opacity 150ms ease, transform 150ms ease;
+        }
+        .holding .hold-ring {
+            opacity: 1;
+            transform: scale(1);
+        }
+    </style>
+
+</head>
+
+<body class="h-screen overflow-hidden">
+    <div class="bg-orb w-[480px] h-[480px] bg-violet-300 top-[-120px] right-[-120px]" style="opacity:0.55"></div>
+    <div class="bg-orb w-[560px] h-[560px] bg-cyan-200 bottom-[-150px] left-[-150px]" style="opacity:0.5"></div>
+    <nav class="nav-glass h-16 px-8 flex items-center justify-between relative">
+        <div class="flex items-center gap-2.5">
+            <img src="./company-logo.png" alt="公司Logo" class="h-8 w-auto object-contain">
+            <h1 class="text-lg font-bold tracking-tight">智能会议助手</h1>
+        </div>
+        <div class="hidden md:flex items-center gap-1 absolute left-1/2 -translate-x-1/2">
+            <a class="px-4 py-1.5 rounded-lg text-sm font-medium hover:bg-white/40 dark:hover:bg-white/5 transition-colors"
+                href="./首页.html">首页</a>
+            <a class="px-4 py-1.5 rounded-lg text-sm font-medium bg-primary/10 text-primary border border-primary/20"
+                href="./会议列表.html">会议列表</a>
+        </div>
+        <div class="flex items-center gap-6">
+            <div class="flex items-center gap-2 px-3 py-1.5 glass-card rounded-lg">
+                <span class="flex h-2 w-2 relative">
+                    <span
+                        class="animate-ping absolute inline-flex h-full w-full rounded-lg bg-emerald-400 opacity-75"></span>
+                    <span class="relative inline-flex rounded-lg h-2 w-2 bg-emerald-500"></span>
+                </span>
+                <span
+                    class="text-xs font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400">正在录音</span>
+            </div>
+            <div class="relative group">
+                <button class="p-2 rounded-lg hover:bg-white/40 dark:hover:bg-white/5 transition-colors">
+                    <span class="material-symbols-outlined text-slate-500">settings</span>
+                </button>
+                <div
+                    class="absolute right-0 top-full mt-2 w-44 py-2 rounded-xl bg-white/95 border border-white/60 shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50 backdrop-blur">
+                    <a href="./会议纪要.html?openVoiceprint=1"
+                        class="flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:text-primary hover:bg-white/70 transition-colors">
+                        <span class="material-symbols-outlined text-base">record_voice_over</span>
+                        声纹管理
+                    </a>
+                    <a href="./会议纪要.html?openChannelConfig=1"
+                        class="flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:text-primary hover:bg-white/70 transition-colors">
+                        <span class="material-symbols-outlined text-base">hub</span>
+                        渠道管理
+                    </a>
+                </div>
+            </div>
+        </div>
+    </nav>
+    <main class="max-w-7xl mx-auto px-6 pt-4 pb-20 h-[calc(100vh-4rem)] overflow-hidden">
+        <div class="grid grid-cols-12 gap-8 items-start h-full min-h-0">
+            <div class="col-span-12 lg:col-span-9 flex flex-col gap-3 h-full min-h-0">
+                <div
+                    class="flex items-center justify-between px-3 py-2 rounded-xl border border-white/45 bg-white/55 backdrop-blur-xl dark:border-white/10 dark:bg-slate-900/45">
+                    <div>
+                        <h2 class="text-2xl font-bold relative cursor-pointer" id="meetingTitle" contenteditable="true" spellcheck="false">周例会—项目A</h2>
+                        <p class="secondary-text mt-1">本地化离线转写引擎已就绪</p>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <button id="focusToggleBtn"
+                            class="flex items-center gap-2 px-6 py-2 rounded-lg text-sm font-bold bg-primary text-white hover:brightness-110 shadow-lg shadow-primary/20 transition-all">
+                            <span id="focusToggleIcon" class="material-symbols-outlined text-[20px]">flag</span>
+                            <span id="focusToggleText">开始重点</span>
+                        </button>
+                        <button class="flex items-center gap-2 px-6 py-2 rounded-lg text-sm btn-authority"
+                            id="endMeetingTopBtn">
+                            <span class="material-symbols-outlined text-[20px]">stop_circle</span>
+                            <span>结束会议</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="flex-1 min-h-0 flex flex-col gap-3">
+                    <section class="glass-panel rounded-xl p-3 flex-[1.55] min-h-0 flex flex-col">
+                        <div class="flex items-center justify-between px-1 pb-2">
+                        </div>
+                        <div id="offlineTranscriptStream" class="offline-transcription-stream space-y-3 min-h-0 overflow-y-auto overscroll-contain pr-1">
+                            <div class="flex gap-3 group transcript-item items-start">
+                                <div class="flex items-center gap-1.5 shrink-0 pt-1 transcript-speaker-meta">
+                                    <div class="w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-bold text-indigo-500 dark:text-indigo-300 shrink-0 speaker-avatar avatar-indigo">张</div>
+                                    <span class="text-[11px] font-mono font-bold text-slate-400 dark:text-slate-500">16:20</span>
+                                </div>
+                                <div class="flex-1 min-w-0">
+                                    <div class="transcript-bubble">
+                                        <p class="text-[14px] leading-relaxed text-slate-700 dark:text-slate-200">
+                                            好的，刚才我们讨论了第一季度的预算执行情况。目前核心业务板块的资源投入是符合预期的，但我们在人工智能实验室的硬件采购环节上，需要更关注供应链的稳定性。
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                    <section class="glass-panel rounded-xl p-3 flex-[0.45] min-h-0 flex flex-col">
+                        <div class="flex items-center justify-between px-1 pb-2">
+                            <h3 class="text-sm font-bold text-slate-700 dark:text-slate-200">实时转录</h3>
+                            <span class="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                低延迟识别
+                            </span>
+                        </div>
+                        <div id="transcriptionStream" class="realtime-transcription-stream rounded-lg px-6 py-4 pb-5 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+                            <div class="transcript-item">
+                                <div class="transcribing-indicator">
+                                    <span class="transcribing-wave">
+                                        <span class="transcribing-wave-bar" style="animation-delay:0s"></span>
+                                        <span class="transcribing-wave-bar" style="animation-delay:0.15s"></span>
+                                        <span class="transcribing-wave-bar" style="animation-delay:0.3s"></span>
+                                        <span class="transcribing-wave-bar" style="animation-delay:0.45s"></span>
+                                    </span>
+                                </div>
+                            </div>
+                            <div id="transcriptBottomFocus" class="transcript-bottom-focus" aria-hidden="true"></div>
+                        </div>
+                    </section>
+                </div>
+            </div>
+            <div class="col-span-12 lg:col-span-3 h-full min-h-0">
+                <div class="glass-panel rounded-xl p-6 h-full min-h-0 flex flex-col sticky top-[5rem]">
+                    <h3
+                        class="text-xs font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-4 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-[18px]">info</span>
+                        会议信息
+                    </h3>
+                    <div id="sessionDuration" class="font-mono text-3xl font-medium tracking-tighter text-indigo-custom text-center">
+                        00:15:24
+                    </div>
+                    <div class="wave-container h-8 mt-3">
+                        <div class="wave-bar" style="animation-delay: 0.1s"></div>
+                        <div class="wave-bar" style="animation-delay: 0.3s"></div>
+                        <div class="wave-bar" style="animation-delay: 0.5s"></div>
+                        <div class="wave-bar" style="animation-delay: 0.2s"></div>
+                        <div class="wave-bar" style="animation-delay: 0.4s"></div>
+                        <div class="wave-bar" style="animation-delay: 0.6s"></div>
+                        <div class="wave-bar" style="animation-delay: 0.3s"></div>
+                        <div class="wave-bar" style="animation-delay: 0.5s"></div>
+                        <div class="wave-bar" style="animation-delay: 0.2s"></div>
+                        <div class="wave-bar" style="animation-delay: 0.1s"></div>
+                    </div>
+                    <div class="mt-5 pt-4 border-t border-white/20 dark:border-white/5 space-y-4">
+                        <div class="glass-card p-4 rounded-lg">
+                            <p class="secondary-text text-[11px] uppercase tracking-wider mb-1">会议开始时间</p>
+                            <p class="font-bold text-primary">2026-05-21 16:05:00</p>
+                        </div>
+                        <div class="glass-card p-4 rounded-lg">
+                            <p class="secondary-text text-[11px] uppercase tracking-wider mb-3">参会人员</p>
+                            <div class="space-y-2.5">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-bold text-indigo-500 dark:text-indigo-300 shrink-0 speaker-avatar avatar-indigo">张</div>
+                                    <span class="text-sm font-medium truncate">张总</span>
+                                </div>
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-bold text-amber-600 dark:text-amber-300 shrink-0 speaker-avatar avatar-amber">李</div>
+                                    <span class="text-sm font-medium truncate">李工</span>
+                                </div>
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-bold text-emerald-600 dark:text-emerald-300 shrink-0 speaker-avatar avatar-emerald">王</div>
+                                    <span class="text-sm font-medium truncate">王经理</span>
+                                </div>
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-bold text-rose-500 dark:text-rose-300 shrink-0 speaker-avatar avatar-rose">赵</div>
+                                    <span class="text-sm font-medium truncate">赵总</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="glass-card p-4 rounded-lg">
+                            <p class="secondary-text text-[11px] uppercase tracking-wider mb-1">文件信息</p>
+                            <div class="flex items-center gap-2 mt-1">
+                                <span class="material-symbols-outlined text-[14px] text-slate-400">description</span>
+                                <span class="font-mono text-xs text-slate-500 truncate">live_1772270095754.wav</span>
+                            </div>
+                        </div>
+                        <div class="glass-card p-4 rounded-lg">
+                            <p class="secondary-text text-[11px] uppercase tracking-wider mb-1">安全状态</p>
+                            <div class="flex items-center gap-1.5 mt-1">
+                                <span class="w-1.5 h-1.5 rounded-lg bg-emerald-500"></span>
+                                <span class="text-sm font-medium">端到端加密</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+            (function () {
+                const $ = (id) => document.getElementById(id);
+
+                const meetingId = new URLSearchParams(window.location.search).get("meetingId") || "m_1772270095754";
+                const storageKey = `focusSegments:${meetingId}`;
+
+                function nowIso() { return new Date().toISOString(); }
+
+                function parseHhMmSsToMs(text) {
+                    const m = String(text || "").trim().match(/^(\d{2}):(\d{2}):(\d{2})$/);
+                    if (!m) return 0;
+                    const hh = Number(m[1]);
+                    const mm = Number(m[2]);
+                    const ss = Number(m[3]);
+                    return ((hh * 3600) + (mm * 60) + ss) * 1000;
+                }
+
+                function formatHhMmSs(ms) {
+                    const totalSec = Math.max(0, Math.floor(ms / 1000));
+                    const hh = String(Math.floor(totalSec / 3600)).padStart(2, "0");
+                    const mm = String(Math.floor((totalSec % 3600) / 60)).padStart(2, "0");
+                    const ss = String(totalSec % 60).padStart(2, "0");
+                    return `${hh}:${mm}:${ss}`;
+                }
+
+                function formatMmSs(ms) {
+                    const totalSec = Math.max(0, Math.floor(ms / 1000));
+                    const mm = String(Math.floor(totalSec / 60)).padStart(2, "0");
+                    const ss = String(totalSec % 60).padStart(2, "0");
+                    return `${mm}:${ss}`;
+                }
+
+                function formatClockHm() {
+                    return new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+                }
+
+                function loadSegments() {
+                    try {
+                        const raw = localStorage.getItem(storageKey);
+                        const parsed = raw ? JSON.parse(raw) : [];
+                        return Array.isArray(parsed) ? parsed : [];
+                    } catch {
+                        return [];
+                    }
+                }
+
+                function saveSegments(segments) {
+                    localStorage.setItem(storageKey, JSON.stringify(segments));
+                }
+
+                function createSegmentId() {
+                    return `seg_${Math.random().toString(16).slice(2, 10)}${Date.now().toString(16).slice(-6)}`;
+                }
+
+                const sessionDurationEl = $("sessionDuration");
+                const sessionStartOffsetMs = parseHhMmSsToMs(sessionDurationEl?.textContent || "00:00:00");
+                const sessionStartEpochMs = Date.now();
+
+                function getSessionElapsedMs() {
+                    return sessionStartOffsetMs + (Date.now() - sessionStartEpochMs);
+                }
+
+                // ── UI：会话时长刷新
+                function tickSessionDuration() {
+                    if (sessionDurationEl) sessionDurationEl.textContent = formatHhMmSs(getSessionElapsedMs());
+                    requestAnimationFrame(() => {
+                        // 降频：每秒更新一次即可
+                    });
+                }
+                setInterval(tickSessionDuration, 1000);
+                tickSessionDuration();
+
+                // ── 领域：FocusSegment（重点段） ─────────────────────────────────────────────
+                function isFiniteNumber(v) { return typeof v === "number" && Number.isFinite(v); }
+
+                function normalizeSegments(rawSegments) {
+                    const segments = Array.isArray(rawSegments) ? rawSegments : [];
+
+                    const cleaned = segments
+                        .filter(s => s && typeof s === "object")
+                        .map(s => ({
+                            segmentId: String(s.segmentId || ""),
+                            meetingId: String(s.meetingId || meetingId),
+                            startOffsetMs: isFiniteNumber(s.startOffsetMs) ? s.startOffsetMs : 0,
+                            endOffsetMs: (s.endOffsetMs == null) ? null : (isFiniteNumber(s.endOffsetMs) ? s.endOffsetMs : null),
+                            createdBy: String(s.createdBy || "管理员"),
+                            createdAt: String(s.createdAt || ""),
+                            endedAt: String(s.endedAt || ""),
+                            startClockHm: String(s.startClockHm || ""),
+                            endReason: String(s.endReason || ""),
+                        }))
+                        .filter(s => s.segmentId.length > 0)
+                        .sort((a, b) => a.startOffsetMs - b.startOffsetMs);
+
+                    // 约束：同一时刻仅允许一个进行中。若历史脏数据出现多个进行中，仅保留最后一个，其余强制收口。
+                    const active = cleaned.filter(s => s.endOffsetMs == null);
+                    if (active.length <= 1) return cleaned;
+
+                    const lastActive = active[active.length - 1];
+                    return cleaned.map(s => {
+                        if (s.endOffsetMs != null) return s;
+                        if (s.segmentId === lastActive.segmentId) return s;
+                        const safeEnd = Math.max(s.startOffsetMs, lastActive.startOffsetMs);
+                        return { ...s, endOffsetMs: safeEnd, endedAt: s.endedAt || nowIso(), endReason: s.endReason || "autoFix" };
+                    });
+                }
+
+                const FocusSegmentStore = {
+                    load() { return normalizeSegments(loadSegments()); },
+                    save(segments) { saveSegments(normalizeSegments(segments)); },
+                };
+
+                const FocusSegmentService = {
+                    getActive(segments) {
+                        return segments.find(s => s.endOffsetMs == null) || null;
+                    },
+                    start({ startOffsetMs }) {
+                        const segments = FocusSegmentStore.load();
+                        const active = this.getActive(segments);
+                        if (active) return { segments, active, started: false };
+
+                        const seg = {
+                            segmentId: createSegmentId(),
+                            meetingId,
+                            startOffsetMs,
+                            endOffsetMs: null,
+                            createdBy: "管理员",
+                            createdAt: nowIso(),
+                            startClockHm: formatClockHm(),
+                            endReason: "",
+                            endedAt: "",
+                        };
+
+                        const next = [...segments, seg];
+                        FocusSegmentStore.save(next);
+                        return { segments: FocusSegmentStore.load(), active: seg, started: true };
+                    },
+                    end({ endOffsetMs, reason }) {
+                        const segments = FocusSegmentStore.load();
+                        const active = this.getActive(segments);
+                        if (!active) return { segments, ended: false, active: null };
+
+                        const next = segments.map(s => {
+                            if (s.segmentId !== active.segmentId) return s;
+                            // 幂等：如果已结束，不重复写
+                            if (s.endOffsetMs != null) return s;
+                            const safeEnd = Math.max(s.startOffsetMs, endOffsetMs);
+                            return { ...s, endOffsetMs: safeEnd, endedAt: nowIso(), endReason: String(reason || "manual") };
+                        });
+
+                        FocusSegmentStore.save(next);
+                        return { segments: FocusSegmentStore.load(), ended: true, active: null };
+                    },
+                };
+
+                // ── API 契约（原型用 localStorage 模拟后端） ───────────────────────────────
+                // 真实落地建议：
+                // - start: POST /meetings/{id}/focus-segments
+                // - end:   PATCH /meetings/{id}/focus-segments/{segmentId}
+                // - list:  GET /meetings/{id}/focus-segments
+                //
+                // 幂等策略（示意）：客户端生成 clientRequestId，后端用其做去重。
+                // 原型中用 requestCacheKey 模拟该行为，保证重复点击不会产生多段。
+                const requestCacheKey = `focusReqCache:${meetingId}`;
+
+                function loadReqCache() {
+                    try {
+                        const raw = localStorage.getItem(requestCacheKey);
+                        const parsed = raw ? JSON.parse(raw) : {};
+                        return parsed && typeof parsed === "object" ? parsed : {};
+                    } catch {
+                        return {};
+                    }
+                }
+
+                function saveReqCache(cache) {
+                    localStorage.setItem(requestCacheKey, JSON.stringify(cache || {}));
+                }
+
+                function createClientRequestId(prefix) {
+                    return `${prefix}_${Math.random().toString(16).slice(2, 10)}_${Date.now().toString(16)}`;
+                }
+
+                const FocusSegmentApi = {
+                    async listFocusSegments() {
+                        return FocusSegmentStore.load();
+                    },
+                    async startFocusSegment({ startOffsetMs, clientRequestId }) {
+                        const reqId = String(clientRequestId || "");
+                        const cache = loadReqCache();
+                        if (reqId && cache[reqId]) return cache[reqId];
+
+                        const result = FocusSegmentService.start({ startOffsetMs });
+                        const segments = result.segments;
+                        const active = FocusSegmentService.getActive(segments);
+                        const response = active ? ({
+                            segmentId: active.segmentId,
+                            meetingId,
+                            startOffsetMs: active.startOffsetMs,
+                            startClockHm: active.startClockHm,
+                            segmentNo: segments.findIndex(s => s.segmentId === active.segmentId) + 1,
+                        }) : null;
+
+                        if (reqId && response) {
+                            cache[reqId] = response;
+                            saveReqCache(cache);
+                        }
+                        return response;
+                    },
+                    async endActiveFocusSegment({ endOffsetMs, reason, clientRequestId }) {
+                        const reqId = String(clientRequestId || "");
+                        const cache = loadReqCache();
+                        if (reqId && cache[reqId]) return cache[reqId];
+
+                        const segmentsBefore = FocusSegmentStore.load();
+                        const active = FocusSegmentService.getActive(segmentsBefore);
+                        if (!active) return null;
+
+                        const startOffsetMs = active.startOffsetMs;
+                        const safeEndOffsetMs = Math.max(startOffsetMs, endOffsetMs);
+                        FocusSegmentService.end({ endOffsetMs: safeEndOffsetMs, reason });
+
+                        const response = {
+                            meetingId,
+                            segmentId: active.segmentId,
+                            startOffsetMs,
+                            endOffsetMs: safeEndOffsetMs,
+                            durationMs: Math.max(0, safeEndOffsetMs - startOffsetMs),
+                            endReason: String(reason || "manual"),
+                        };
+
+                        if (reqId) {
+                            cache[reqId] = response;
+                            saveReqCache(cache);
+                        }
+                        return response;
+                    },
+                };
+
+                const focusToggleBtn = $("focusToggleBtn");
+                const focusToggleIcon = $("focusToggleIcon");
+                const focusToggleText = $("focusToggleText");
+
+                const endMeetingTopBtn = $("endMeetingTopBtn");
+
+                const offlineTranscriptStream = $("offlineTranscriptStream");
+                const transcriptionStream = $("transcriptionStream");
+                const transcriptBottomFocus = $("transcriptBottomFocus");
+
+                // 监听滚动：用户上翻时暂停自动跟随，滚回底部时恢复
+                if (transcriptionStream) {
+                    transcriptionStream.addEventListener("scroll", () => {
+                        _autoFollow = _isNearBottom();
+                    }, { passive: true });
+                }
+
+                // 防重复点击：避免短时间内连点触发多次请求
+                function withClickLock(fn, lockMs) {
+                    let locked = false;
+                    const duration = typeof lockMs === "number" ? lockMs : 700;
+                    return async () => {
+                        if (locked) return;
+                        locked = true;
+                        try {
+                            await fn();
+                        } finally {
+                            window.setTimeout(() => { locked = false; }, duration);
+                        }
+                    };
+                }
+
+                function renderFocusState() {
+                    const segments = FocusSegmentStore.load();
+                    const active = FocusSegmentService.getActive(segments);
+
+                    if (active) {
+                        if (transcriptionStream) transcriptionStream.classList.add("focus-active-outline");
+
+                        // 顶部按钮切换为“结束重点”
+                        if (focusToggleBtn) {
+                            focusToggleBtn.classList.remove("bg-primary", "shadow-primary/20");
+                            focusToggleBtn.classList.add("btn-danger");
+                        }
+                        if (focusToggleIcon) focusToggleIcon.textContent = "flag_circle";
+                        if (focusToggleText) focusToggleText.textContent = "结束重点";
+                    } else {
+                        if (transcriptionStream) transcriptionStream.classList.remove("focus-active-outline");
+
+                        // 顶部按钮切换为“开始重点”
+                        if (focusToggleBtn) {
+                            focusToggleBtn.classList.remove("btn-danger");
+                            focusToggleBtn.classList.add("bg-primary", "shadow-primary/20");
+                        }
+                        if (focusToggleIcon) focusToggleIcon.textContent = "flag";
+                        if (focusToggleText) focusToggleText.textContent = "开始重点";
+                    }
+                }
+
+                // 智能跟随：用户在底部时自动滚，手动上翻时暂停，滚回底部恢复
+                let _autoFollow = true;
+
+                function _isNearBottom() {
+                    if (!transcriptionStream) return true;
+                    const { scrollTop, scrollHeight, clientHeight } = transcriptionStream;
+                    return scrollHeight - scrollTop - clientHeight < 60;
+                }
+
+                function scrollTranscriptionToBottom(smooth) {
+                    if (!transcriptionStream) return;
+                    if (!_autoFollow) return;
+                    transcriptionStream.scrollTo({
+                        top: transcriptionStream.scrollHeight,
+                        behavior: smooth ? "smooth" : "auto",
+                    });
+                }
+
+                function insertBoundaryCard(type, detailText) {
+                    if (!transcriptionStream) return;
+
+                    const label = type === "start" ? "重点开始" : "重点结束";
+                    const icon = type === "start" ? "flag" : "flag_circle";
+
+                    const wrap = document.createElement("div");
+                    wrap.className = "focus-boundary";
+                    wrap.innerHTML = `
+                    <span class="focus-boundary-badge">
+                        <span class="material-symbols-outlined text-[16px]">${icon}</span>
+                        ${label}
+                    </span>
+                    <div class="min-w-0 flex-1">
+                        <div class="text-sm font-semibold text-slate-700 dark:text-slate-200 truncate">${detailText}</div>
+                        <div class="text-[11px] text-slate-400 dark:text-slate-500">该时间点之后的内容将被纳入重点总结范围</div>
+                    </div>
+                    <span class="text-xs font-mono text-slate-400">${formatClockHm()}</span>
+                `;
+
+                    transcriptionStream.insertBefore(wrap, transcriptBottomFocus || null);
+                    scrollTranscriptionToBottom(true);
+                }
+
+                async function startFocus() {
+                    const startOffsetMs = getSessionElapsedMs();
+                    const clientRequestId = createClientRequestId("start");
+                    const resp = await FocusSegmentApi.startFocusSegment({ startOffsetMs, clientRequestId });
+                    if (!resp) return;
+                    insertBoundaryCard("start", `从 ${resp.startClockHm} 开始标记重点（段 #${String(resp.segmentNo).padStart(2, "0")}）`);
+                    renderFocusState();
+                }
+
+                async function endFocus(endReason) {
+                    const endOffsetMs = getSessionElapsedMs();
+                    const reason = endReason || "manual";
+                    const clientRequestId = createClientRequestId("end");
+                    const resp = await FocusSegmentApi.endActiveFocusSegment({ endOffsetMs, reason, clientRequestId });
+                    if (!resp) return;
+
+                    insertBoundaryCard(
+                        "end",
+                        `重点段结束 · 持续 ${formatMmSs(resp.durationMs)}${resp.endReason === "meetingEnded" ? "（因会议结束自动收口）" : ""}`
+                    );
+                    renderFocusState();
+                }
+
+                focusToggleBtn?.addEventListener("click", withClickLock(async () => {
+                    const segments = FocusSegmentStore.load();
+                    const active = FocusSegmentService.getActive(segments);
+                    if (active) return endFocus("manual");
+                    return startFocus();
+                }, 700));
+
+                // ── 结束会议：长按 1 秒防误触（顶部按钮也同逻辑）
+                function wireHoldToConfirm(buttonEl, onConfirm, holdMs) {
+                    if (!buttonEl) return;
+                    const thresholdMs = typeof holdMs === "number" ? holdMs : 1000;
+                    let timer = null;
+                    let holding = false;
+
+                    const startHold = () => {
+                        if (holding) return;
+                        holding = true;
+                        buttonEl.classList.add("holding");
+                        timer = window.setTimeout(() => {
+                            holding = false;
+                            buttonEl.classList.remove("holding");
+                            timer = null;
+                            onConfirm();
+                        }, thresholdMs);
+                    };
+
+                    const cancelHold = () => {
+                        if (!holding) return;
+                        holding = false;
+                        buttonEl.classList.remove("holding");
+                        if (timer) window.clearTimeout(timer);
+                        timer = null;
+                    };
+
+                    buttonEl.addEventListener("pointerdown", (e) => { e.preventDefault(); startHold(); });
+                    buttonEl.addEventListener("pointerup", cancelHold);
+                    buttonEl.addEventListener("pointercancel", cancelHold);
+                    buttonEl.addEventListener("pointerleave", cancelHold);
+                }
+
+                function endMeeting() {
+                    // 若重点进行中，先自动收口
+                    const segments = FocusSegmentStore.load();
+                    const active = FocusSegmentService.getActive(segments);
+                    const go = () => { window.location.href = './会议纪要.html' + (meetingId ? `?meetingId=${encodeURIComponent(meetingId)}` : ''); };
+                    if (!active) return go();
+
+                    // Need to catch error and still navigate otherwise we can get stuck on real errors
+                    endFocus("meetingEnded").catch(console.error).finally(go);
+                }
+
+                if (endMeetingTopBtn) {
+                    endMeetingTopBtn.addEventListener("click", endMeeting);
+                }
+
+                // 初始渲染
+                renderFocusState();
+                scrollTranscriptionToBottom(false);
+
+                // ── 仅用于原型演示：模拟真实会议中的长短句、已知声纹与未知声纹
+                const demoSentences = [
+                    "可以，先按这个方向走。",
+                    "这个点我补充一下，客户最关心的不是模型参数，而是会议结束以后能不能马上看到可用的纪要。现在如果等待时间超过十几秒，他们会觉得系统没有响应，所以前端需要把转写、纠偏、总结这几个阶段区分清楚。",
+                    "嗯，我认同。尤其是第一次演示的时候，状态反馈比最终准确率更容易被客户感知。",
+                    "如果离线转写先返回一版粗结果，后面再做纠偏和总结，页面上要让用户知道当前内容还在更新。比如正在识别的时候不要提前显示发言人，落到卡片以后再把声纹结果补上，这样逻辑会更可信。",
+                    "预算这块先按两台算力盒子测算，一台做转写，一台做摘要和后处理。如果现场并发会议数量上来，再考虑把摘要服务单独拆出去。",
+                    "还有一个风险，现场网络不稳定的时候，我们不能依赖云端接口兜底，所以本地缓存和失败恢复要提前设计进去。比如会议中断后，音频分片要能继续拼接，已经生成的转录不能丢，用户重新进入页面后也要能看到当前进度。",
+                    "我建议下周三之前给出第一版验收清单，里面只放必须通过的场景：多人发言、未知说话人、长录音、暂停后继续录、重点标记、会议结束自动生成纪要。其他增强项先别放进去，避免范围被拉大。",
+                    "好的，那这项我来跟。我会把验收清单拆成前端可见状态和后端处理结果两部分，方便客户现场逐条确认。",
+                    "声纹库里已经录过的人，要直接显示姓名；没有录过的，就先按甲乙丙丁排，后面允许管理员改名。这里有个细节，同一个未知声纹在整场会议里要保持同一个代号，不要一会儿叫甲，一会儿又变成丙。",
+                    "这里不要做太复杂，先把主链路跑通。",
+                    "总结页面可以先把决策、待办、风险分开，其他扩展信息等客户确认后再加。尤其是待办事项，需要带负责人和时间点，如果系统不确定负责人，就先标成待确认，不要胡乱猜。",
+                    "我这边确认一下部署机器的磁盘空间，长会议音频如果都留原文件，可能需要单独的清理策略。比如保留最近三十天原始音频，转录文本和纪要长期保留，管理员可以手动归档。",
+                    "刚才客户还提到一点，重点标记期间的转录应该有明显区分。开启重点后进入的内容保持红色边框，关闭后新内容恢复普通样式，这样回看会议时能一眼看到重点区间。",
+                    "对，另外底部不要贴得太死。最新转录到达底部的时候，下面留一点空间，用户视线会比较稳定，不会一直追到边框底部。",
+                    "这个交互我觉得可以。现在主要就是把演示数据调真实一点，多放一些长发言，否则滚动和气泡高度看不出实际效果。",
+                ];
+
+                const knownSpeakers = [
+                    { displayName: "张总", avatarName: "张", avatarClass: "avatar-indigo", textClass: "text-indigo-500 dark:text-indigo-300" },
+                    { displayName: "李工", avatarName: "李", avatarClass: "avatar-amber", textClass: "text-amber-600 dark:text-amber-300" },
+                    { displayName: "王经理", avatarName: "王", avatarClass: "avatar-emerald", textClass: "text-emerald-600 dark:text-emerald-300" },
+                    { displayName: "赵总", avatarName: "赵", avatarClass: "avatar-rose", textClass: "text-rose-500 dark:text-rose-300" },
+                ];
+
+                const unknownSpeakerNames = "甲乙丙丁戊己庚辛壬癸".split("");
+                const speakerPalette = [
+                    { avatarClass: "avatar-indigo", textClass: "text-indigo-500 dark:text-indigo-300" },
+                    { avatarClass: "avatar-amber", textClass: "text-amber-600 dark:text-amber-300" },
+                    { avatarClass: "avatar-emerald", textClass: "text-emerald-600 dark:text-emerald-300" },
+                    { avatarClass: "avatar-rose", textClass: "text-rose-500 dark:text-rose-300" },
+                ];
+
+                const demoSpeakerEvents = [
+                    { type: "known", index: 0 },
+                    { type: "known", index: 1 },
+                    { type: "unknown", voiceId: "guest-a" },
+                    { type: "known", index: 2 },
+                    { type: "unknown", voiceId: "guest-b" },
+                    { type: "known", index: 0 },
+                    { type: "unknown", voiceId: "guest-a" },
+                    { type: "known", index: 3 },
+                    { type: "unknown", voiceId: "guest-c" },
+                ];
+
+                const unknownSpeakerMap = new Map();
+                let demoSentenceIdx = 0;
+                let demoSpeakerIdx = 0;
+
+                function resolveDemoSpeaker(event) {
+                    if (event.type === "known") return knownSpeakers[event.index % knownSpeakers.length];
+
+                    if (!unknownSpeakerMap.has(event.voiceId)) {
+                        const unknownIndex = unknownSpeakerMap.size;
+                        const avatarName = unknownSpeakerNames[unknownIndex] || `未${unknownIndex + 1}`;
+                        const palette = speakerPalette[unknownIndex % speakerPalette.length];
+                        unknownSpeakerMap.set(event.voiceId, {
+                            displayName: `发言人${avatarName}`,
+                            avatarName,
+                            ...palette,
+                        });
+                    }
+
+                    return unknownSpeakerMap.get(event.voiceId);
+                }
+
+                function appendOfflineTranscript({ text, speaker, time, active }) {
+                    if (!offlineTranscriptStream) return;
+
+                    const timeClass = active
+                        ? "text-indigo-custom font-bold"
+                        : "text-slate-400 dark:text-slate-500 font-bold";
+
+                    const row = document.createElement("div");
+                    const focusRowClass = active ? " focus-segment-row" : "";
+                    row.className = `flex gap-3 group transcript-item items-start transcript-bubble-reveal${focusRowClass}`;
+                    row.innerHTML = `
+                        <div class="flex items-center gap-1.5 shrink-0 pt-1 transcript-speaker-meta" title="${speaker.displayName}">
+                            <div class="w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-bold ${speaker.textClass} shrink-0 speaker-avatar ${speaker.avatarClass}">${speaker.avatarName}</div>
+                            <span class="text-[11px] font-mono ${timeClass}">${time}</span>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="transcript-bubble">
+                                <p class="text-[14px] leading-relaxed text-slate-700 dark:text-slate-200 transcript-text-reveal">${text}</p>
+                            </div>
+                        </div>
+                    `;
+                    offlineTranscriptStream.appendChild(row);
+                    offlineTranscriptStream.scrollTo({
+                        top: offlineTranscriptStream.scrollHeight,
+                        behavior: "smooth",
+                    });
+                }
+
+                function appendTranscript(text) {
+                    if (!transcriptionStream) return;
+
+                    const segments = FocusSegmentStore.load();
+                    const active = FocusSegmentService.getActive(segments);
+                    const time = formatClockHm();
+                    const speakerEvent = demoSpeakerEvents[demoSpeakerIdx % demoSpeakerEvents.length];
+                    const speaker = resolveDemoSpeaker(speakerEvent);
+                    demoSpeakerIdx++;
+
+                    const row = document.createElement("div");
+                    const focusRowClass = active ? " focus-segment-row" : "";
+                    row.className = `transcript-item${focusRowClass}`;
+                    row.innerHTML = `
+                        <div class="transcribing-indicator">
+                            <span class="transcribing-wave">
+                                <span class="transcribing-wave-bar" style="animation-delay:0s"></span>
+                                <span class="transcribing-wave-bar" style="animation-delay:0.15s"></span>
+                                <span class="transcribing-wave-bar" style="animation-delay:0.3s"></span>
+                                <span class="transcribing-wave-bar" style="animation-delay:0.45s"></span>
+                            </span>
+                        </div>
+                    `;
+                    transcriptionStream.insertBefore(row, transcriptBottomFocus || null);
+                    scrollTranscriptionToBottom(true);
+
+                    // 先展示低延迟实时文本，再延迟补充到上方离线结果。
+                    const indicator = row.querySelector('.transcribing-indicator');
+                    const realtimeDelay = 260 + Math.random() * 220;
+                    setTimeout(() => {
+                        if (!indicator) return;
+                        indicator.className = "transcript-bubble transcript-bubble-reveal";
+                        indicator.innerHTML = `<p class="text-[14px] leading-relaxed text-slate-700 dark:text-slate-200 transcript-text-reveal">${text}</p>`;
+                        scrollTranscriptionToBottom(true);
+                    }, realtimeDelay);
+
+                    const offlineDelay = 1800 + Math.random() * 900;
+                    setTimeout(() => {
+                        appendOfflineTranscript({ text, speaker, time, active });
+                    }, offlineDelay);
+                }
+
+                // 初始化：滚到底部
+                scrollTranscriptionToBottom(false);
+
+                setInterval(() => {
+                    const text = demoSentences[demoSentenceIdx % demoSentences.length];
+                    demoSentenceIdx++;
+                    appendTranscript(text);
+                }, 1800);
+            })();
+    </script>
+
+</body>
+
+</html>

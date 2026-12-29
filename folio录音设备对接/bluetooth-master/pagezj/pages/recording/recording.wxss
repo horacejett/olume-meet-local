@@ -1,0 +1,11 @@
+/* pagezj/pages/recording/recording.wxss */ 
+@import '../../../style/details.wxss';
+@import '../../../style/global.wxss';
+
+.wave-canvas {
+  width: 375rpx;
+  height: 300rpx;
+  background: #f5f5f5;  /* 临时背景色，便于观察画布位置 */
+  border-radius: 16rpx;
+  margin-bottom: 60rpx;
+}

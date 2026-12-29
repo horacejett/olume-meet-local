@@ -1,0 +1,16 @@
+.t-empty__image {
+  width: 240rpx !important;
+  height: 240rpx !important;
+}
+
+.bg {
+  padding-top: 50rpx;
+}
+
+.login-css{
+  padding: 16rpx 32rpx;
+  border-radius: 8rpx;
+  background-color: var(--td-theme-color);
+  color: #ffffff;
+  margin-top: 32rpx;
+}

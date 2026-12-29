@@ -1,0 +1,10 @@
+<!--pageO/pages/myInfo/myInfo.wxml-->
+
+<t-cell title="头像" hover   >
+  <t-image src="{{imageSrc}}" slot="note" width="48" height="48" shape="round" />
+</t-cell>
+<t-cell title="昵称" hover note="{{nickName}}"  />
+<t-cell title="手机号" hover note="{{mobilePhoneNo}}"  />
+
+<t-cell wx:if="{{type == '0'}}" title="实名认证" hover note="{{isVip == '1'?'已认证':'未认证'}}"  />
+<t-cell  wx:if="{{type == '0'}}" title="认证人" hover note="{{vName}}"  />

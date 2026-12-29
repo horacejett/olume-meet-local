@@ -1,0 +1,1411 @@
+<!DOCTYPE html>
+<html class="" lang="zh-CN">
+
+<head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <title>会议列表 - 智能会议助手</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,typography,container-queries"></script>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&amp;family=Arimo:wght@400;500;600;700&amp;display=swap"
+        rel="stylesheet" />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+        rel="stylesheet" />
+    <style type="text/tailwindcss">
+        :root {
+            --primary-indigo: #4F46E5;
+        }
+        body {
+            font-family: Arimo, "Noto Sans SC", sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            color: #475569;
+            /* 首页同款背景渐变 */
+            background: linear-gradient(135deg, #E8EDFF 0%, #DFF1FF 50%, #E2FAF2 100%);
+            background-attachment: fixed;
+            min-height: 100vh;
+            position: relative;
+            overflow-x: hidden;
+        }
+        .dark body {
+            color: #CBD5E1;
+            background: linear-gradient(135deg, #0B1020 0%, #0B1220 45%, #020617 100%);
+            background-attachment: fixed;
+        }
+        .bg-orb {
+            position: fixed;
+            border-radius: 50%;
+            filter: blur(60px);
+            z-index: -1;
+            opacity: 0.6;
+            animation: orb-drift 12s ease-in-out infinite alternate;
+        }
+        @keyframes orb-drift {
+            0%   { transform: translate(0, 0) scale(1); }
+            33%  { transform: translate(30px, -20px) scale(1.08); }
+            66%  { transform: translate(-20px, 30px) scale(0.95); }
+            100% { transform: translate(15px, 15px) scale(1.04); }
+        }
+        .bg-orb {
+            position: fixed;
+            border-radius: 50%;
+            filter: blur(60px);
+            z-index: -1;
+            opacity: 0.6;
+            animation: orb-drift 12s ease-in-out infinite alternate;
+        }
+        @keyframes orb-drift {
+            0%   { transform: translate(0, 0) scale(1); }
+            33%  { transform: translate(30px, -20px) scale(1.08); }
+            66%  { transform: translate(-20px, 30px) scale(0.95); }
+            100% { transform: translate(15px, 15px) scale(1.04); }
+        }
+        .dark body {
+            color: #FFC300;
+            background: #1a1a2e;
+        }
+        /* iOS 毛玻璃面板 */
+        .glass-panel {
+            backdrop-filter: blur(20px) saturate(180%);
+            -webkit-backdrop-filter: blur(20px) saturate(180%);
+            background-color: rgba(255, 255, 255, 0.25);
+            border-radius: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+        }
+        .glass-dropdown {
+            backdrop-filter: blur(20px) saturate(200%) !important;
+            -webkit-backdrop-filter: blur(20px) saturate(200%) !important;
+            background-color: rgba(255, 255, 255, 0.75) !important;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.5) !important;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15) !important;
+        }
+        /* iOS 毛玻璃输入框 */
+        .glass-input {
+            backdrop-filter: blur(12px) saturate(150%);
+            -webkit-backdrop-filter: blur(12px) saturate(150%);
+            background-color: rgba(255, 255, 255, 0.25);
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
+            transition: all 0.3s ease;
+        }
+        .glass-input:focus {
+            background-color: rgba(255, 255, 255, 0.4);
+            border-color: rgba(0, 0, 0, 0.15);
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1), 0 0 0 4px rgba(0, 0, 0, 0.05);
+            outline: none;
+        }
+
+        /* iOS 毛玻璃按钮 */
+        .glass-button {
+            backdrop-filter: blur(12px) saturate(150%);
+            -webkit-backdrop-filter: blur(12px) saturate(150%);
+            background-color: rgba(255, 255, 255, 0.35);
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+            transition: all 0.3s ease;
+        }
+        .glass-button:hover {
+            background-color: rgba(255, 255, 255, 0.5);
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+        }
+        .glass-input:focus {
+            background: linear-gradient(
+                135deg, 
+                rgba(255, 255, 255, 0.7) 0%, 
+                rgba(255, 255, 255, 0.5) 100%
+            );
+            border-color: rgba(0, 0, 0, 0.15);
+            box-shadow: 
+                0 4px 16px rgba(0, 0, 0, 0.08),
+                0 0 0 4px rgba(0, 0, 0, 0.05),
+                inset 0 1px 2px rgba(255, 255, 255, 0.8);
+            outline: none;
+        }
+        .glass-input:focus {
+            background: rgba(255, 255, 255, 0.6);
+            border-color: #FF5F00;
+            box-shadow: 
+                1px 1px 0 #FFC300,
+                2px 2px 0 #FF8C00,
+                0 0 0 3px rgba(255, 95, 0, 0.2),
+                inset 0 1px 3px rgba(0, 0, 0, 0.03);
+            outline: none;
+        }
+        
+        /* 毛玻璃按钮 */
+        .glass-button {
+            background: linear-gradient(
+                135deg, 
+                rgba(255, 255, 255, 0.6) 0%, 
+                rgba(255, 255, 255, 0.4) 100%
+            );
+            backdrop-filter: blur(12px) saturate(150%);
+            -webkit-backdrop-filter: blur(12px) saturate(150%);
+            border: 1px solid rgba(255, 255, 255, 0.6);
+            border-radius: 12px;
+            box-shadow: 
+                0 2px 8px rgba(0, 0, 0, 0.04),
+                inset 0 1px 0 rgba(255, 255, 255, 0.6);
+            transition: all 0.3s ease;
+        }
+        .glass-button:hover {
+            background: linear-gradient(
+                135deg, 
+                rgba(255, 255, 255, 0.8) 0%, 
+                rgba(255, 255, 255, 0.6) 100%
+            );
+            box-shadow: 
+                0 4px 16px rgba(0, 0, 0, 0.08),
+                inset 0 1px 0 rgba(255, 255, 255, 0.8);
+        }
+        
+        /* --- iOS 风格毛玻璃卡片 --- */
+        .glass-meeting-card {
+            /* iOS 毛玻璃效果 */
+            backdrop-filter: blur(20px) saturate(180%);
+            -webkit-backdrop-filter: blur(20px) saturate(180%);
+            background-color: rgba(255, 255, 255, 0.25);
+            border-radius: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            /* 悬浮阴影 */
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+            /* GPU 渲染优化 */
+            transform: translateZ(0);
+            position: relative;
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+            overflow: hidden;
+            height: 230px;
+            display: flex;
+            flex-direction: column;
+            padding: 6px;
+        }
+        
+        /* Colored Border Themes */
+        .card-theme-orange { --card-glow: rgba(255, 195, 0, 0.3); --card-border: rgba(255, 195, 0, 0.5); }
+        .card-theme-blue { --card-glow: rgba(59, 130, 246, 0.3); --card-border: rgba(59, 130, 246, 0.5); }
+        .card-theme-yellow { --card-glow: rgba(234, 179, 8, 0.3); --card-border: rgba(234, 179, 8, 0.5); }
+        .card-theme-teal { --card-glow: rgba(20, 184, 166, 0.3); --card-border: rgba(20, 184, 166, 0.5); }
+        
+        .glass-meeting-card.has-accent {
+            border: 1px solid rgba(0, 0, 0, 0.12);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+        }
+
+        /* 光影渐变层 */
+        .glass-meeting-card::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 16px;
+            background: linear-gradient(
+                165deg, 
+                rgba(255, 255, 255, 0.35) 0%, 
+                rgba(255, 255, 255, 0.1) 30%,
+                transparent 60%
+            );
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        .glass-meeting-card:hover {
+            transform: translateY(-6px);
+            background-color: rgba(255, 255, 255, 0.35);
+            box-shadow: 0 12px 24px rgba(0, 0, 0, 0.2), 0 24px 48px rgba(0, 0, 0, 0.15);
+            z-index: 10;
+        }
+        
+        .glass-meeting-card.has-accent:hover {
+            border: 1px solid rgba(0, 0, 0, 0.15);
+            box-shadow: 0 12px 24px rgba(0, 0, 0, 0.2), 0 24px 48px rgba(0, 0, 0, 0.15);
+        }
+
+        /* 磁带卡片面 - 增加纹理和光泽感 */
+        .card-face {
+            flex: 1;
+            margin: 6px 6px 0 6px;
+            border-radius: 14px 14px 2px 2px;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            padding: 14px;
+            /* 磁带纹理渐变 */
+            background: linear-gradient(145deg, #dcdcdc, #f5f5f5);
+            border: 1px solid rgba(0, 0, 0, 0.12);
+            box-shadow: 
+                inset 0 1px 2px rgba(255, 255, 255, 0.6),
+                inset 0 -1px 2px rgba(0, 0, 0, 0.15);
+        }
+        .card-header {
+            margin: -14px -14px 10px -14px;
+            padding: 12px 14px 10px;
+            color: white;
+            border-radius: 16px 16px 0 0;
+            position: relative;
+        }
+        .card-header::after {
+            content: 'SIDE A';
+            position: absolute;
+            right: 14px;
+            bottom: -18px;
+            font-size: 8px;
+            font-weight: 900;
+            color: rgba(71, 85, 105, 0.3);
+            letter-spacing: 1px;
+        }
+        .card-source-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 1;
+            white-space: nowrap;
+            border: 1px solid transparent;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+        }
+        .card-source-badge .material-symbols-outlined {
+            font-size: 14px;
+            font-variation-settings: 'FILL' 1;
+        }
+        .card-source-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 999px;
+            flex-shrink: 0;
+        }
+        .card-source-badge.is-live {
+            color: #312e81;
+            background: rgba(224, 231, 255, 0.92);
+            border-color: rgba(129, 140, 248, 0.45);
+        }
+        .card-source-badge.is-live .card-source-dot {
+            background: #4f46e5;
+            box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.16);
+            animation: live-badge-pulse 1.8s ease-in-out infinite;
+        }
+        .card-source-badge.is-file {
+            color: #92400e;
+            background: rgba(254, 243, 199, 0.92);
+            border-color: rgba(245, 158, 11, 0.45);
+        }
+        .card-source-badge.is-file .material-symbols-outlined {
+            color: #d97706;
+        }
+        @keyframes live-badge-pulse {
+            0%, 100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+            50% {
+                transform: scale(1.15);
+                opacity: 0.7;
+            }
+        }
+        .card-meta {
+            color: #475569;
+        }
+
+        /* Decorative lines on card */
+        .face-lines {
+            position: absolute;
+            inset: 0;
+            background-image: repeating-linear-gradient(transparent, transparent 23px, rgba(0,0,0,0.05) 24px);
+            pointer-events: none;
+            opacity: 0.4;
+        }
+
+        /* Central progress indicator */
+        .card-progress {
+            position: absolute;
+            top: 42%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 65%;
+            height: 44px;
+            background: rgba(30, 41, 59, 0.8);
+            border-radius: 999px;
+            box-shadow:
+                inset 0 2px 4px rgba(0,0,0,0.3),
+                0 1px 0 rgba(255,255,255,0.2);
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 8px;
+            border: 2px solid rgba(255, 95, 0, 0.5);
+        }
+
+        /* Reels inside progress */
+        .reel-hole {
+            width: 30px;
+            height: 30px;
+            background: rgba(15, 23, 42, 0.9);
+            border-radius: 50%;
+            position: relative;
+            box-shadow: inset 0 0 0 1px rgba(255,255,255,0.1);
+        }
+        .reel-teeth {
+            position: absolute;
+            inset: 0;
+            background: transparent;
+            border-radius: 50%;
+            border: 3px dashed rgba(228, 228, 231, 0.8);
+            opacity: 0.9;
+        }
+        .spin-hover { animation: spin 4s linear infinite; animation-play-state: paused; }
+        .glass-meeting-card:hover .spin-hover { animation-play-state: running; }
+
+        /* Progress window */
+        .progress-window {
+            flex: 1;
+            height: 20px;
+            margin: 0 6px;
+            background: rgba(9, 9, 11, 0.9);
+            border-radius: 2px;
+            position: relative;
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .progress-window-fill {
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: var(--progress, 60%);
+            background: linear-gradient(90deg, #4F46E5 0%, #6366F1 100%);
+            opacity: 0.9;
+            box-shadow: 2px 0 4px rgba(0,0,0,0.3);
+        }
+        .progress-window-time {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 9px;
+            font-weight: 700;
+            color: #e2e8f0;
+            letter-spacing: 0.02em;
+            text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+        }
+
+        /* Bottom info bar */
+        .bottom-info {
+            height: 46px;
+            background: rgba(0, 0, 0, 0.1);
+            margin: 0 10px 10px 10px;
+            border-radius: 0 0 10px 10px;
+            position: relative;
+            border-top: 1px solid rgba(0, 0, 0, 0.15);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 16px;
+            backdrop-filter: blur(8px);
+        }
+
+        /* Meeting keywords with tooltip */
+        .keyword-tag {
+            position: relative;
+            cursor: help;
+            z-index: 50;
+        }
+        .keyword-tag:hover .summary-tooltip {
+            opacity: 1;
+            visibility: visible;
+            transform: translateY(-8px);
+        }
+        .summary-tooltip {
+            position: fixed;
+            left: 0;
+            top: 0;
+            width: 240px;
+            background: rgba(255, 255, 255, 0.98);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.9);
+            border-radius: 12px;
+            padding: 12px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+            z-index: 9999;
+            pointer-events: none;
+            transform: translateY(-8px);
+        }
+        .keyword-tag:hover .summary-tooltip {
+            opacity: 1;
+            visibility: visible;
+            transform: translateY(0);
+        }
+        .summary-tooltip::after {
+            content: '';
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            border: 6px solid transparent;
+            border-top-color: rgba(255, 255, 255, 0.98);
+        }
+        .summary-tooltip.below::after {
+            top: -12px;
+            border-top-color: transparent;
+            border-bottom-color: rgba(255, 255, 255, 0.98);
+        }
+        .summary-tooltip h5 {
+            font-size: 11px;
+            font-weight: 700;
+            color: #4F46E5;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .summary-tooltip p {
+            font-size: 12px;
+            color: #475569;
+            line-height: 1.5;
+            margin: 0;
+        }
+
+        /* Summary Modal */
+        .summary-modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.4);
+            backdrop-filter: blur(4px);
+            z-index: 9998;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.3s ease, visibility 0.3s ease;
+        }
+        .summary-modal-overlay:not(.hidden) {
+            opacity: 1;
+            visibility: visible;
+        }
+        .summary-modal {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0.95);
+            width: 320px;
+            max-width: calc(100vw - 32px);
+            max-height: calc(100vh - 32px);
+            background: rgba(255, 255, 255, 0.98);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.9);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+            z-index: 9999;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.3s ease, visibility 0.3s ease, transform 0.3s ease;
+            overflow-y: auto;
+        }
+        .summary-modal:not(.hidden) {
+            opacity: 1;
+            visibility: visible;
+            transform: translate(-50%, -50%) scale(1);
+        }
+        .summary-modal-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 12px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+        }
+        .summary-modal-close {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #94a3b8;
+            transition: all 0.2s ease;
+        }
+        .summary-modal-close:hover {
+            background: rgba(0, 0, 0, 0.05);
+            color: #64748b;
+        }
+
+        .card-hover-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(255, 255, 255, 0.82);
+            backdrop-filter: blur(10px);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            z-index: 20;
+            pointer-events: none;
+            padding: 16px;
+            display: grid;
+            grid-template-columns: 1fr 96px;
+            gap: 12px;
+        }
+        .group:hover .card-hover-overlay {
+            opacity: 1;
+        }
+        .card-hover-summary {
+            min-width: 0;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.7);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            align-items: center;
+            text-align: center;
+            gap: 6px;
+        }
+        .card-hover-summary-title {
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #6366f1;
+        }
+        .card-hover-summary-text {
+            font-size: 12px;
+            line-height: 1.5;
+            color: #475569;
+        }
+        .card-hover-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            justify-content: center;
+            pointer-events: auto;
+        }
+        .card-hover-action {
+            height: 36px;
+            border-radius: 10px;
+            font-size: 12px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            background: rgba(255, 255, 255, 0.78);
+            color: #475569;
+            transition: transform 0.15s ease, background-color 0.15s ease;
+        }
+        .card-hover-action:hover {
+            transform: translateY(-1px);
+            background: rgba(255, 255, 255, 0.95);
+        }
+        .card-hover-action.is-primary {
+            color: #fff;
+            background: #ea580c;
+            border-color: #ea580c;
+        }
+        .card-hover-action.is-primary:hover {
+            background: #c2410c;
+        }
+
+        /* Speaker names - auto-scrolling tags */
+        .speaker-avatars {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            width: 132px;
+            overflow: hidden;
+            position: relative;
+        }
+        .speaker-avatars-track {
+            display: flex;
+            gap: 6px;
+            animation: scroll-left 12s linear infinite;
+            will-change: transform;
+        }
+        .speaker-avatars:hover .speaker-avatars-track {
+            animation-play-state: paused;
+        }
+        @keyframes scroll-left {
+            0% { transform: translateX(-50%); }
+            100% { transform: translateX(0); }
+        }
+        .speaker-avatars-track::after {
+            content: '';
+            flex-shrink: 0;
+        }
+        .speaker-avatar {
+            flex-shrink: 0;
+            padding: 3px 10px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 600;
+            color: #475569;
+            background: rgba(255, 255, 255, 0.4);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.06);
+            white-space: nowrap;
+        }
+        .speaker-meta-chip {
+            flex-shrink: 0;
+            padding: 4px 10px;
+            border-radius: 9999px;
+            font-size: 10px;
+            font-weight: 700;
+            color: #4338ca;
+            background: rgba(99, 102, 241, 0.12);
+            border: 1px solid rgba(99, 102, 241, 0.22);
+            white-space: nowrap;
+        }
+        .speaker-more {
+            flex-shrink: 0;
+            padding: 3px 8px;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.6);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            font-weight: 600;
+            color: #64748b;
+            border: 1px solid rgba(255, 255, 255, 0.8);
+            white-space: nowrap;
+        }
+
+        /* Decorative dots (Screws) - More subtle */
+        .glass-dot {
+            position: absolute;
+            width: 8px;
+            height: 8px;
+            background: radial-gradient(circle at 30% 30%, #4a4a4a, #1a1a1a);
+            border-radius: 50%;
+            box-shadow: 
+                0 1px 3px rgba(0,0,0,0.3), 
+                inset 0 0 0 1px rgba(255,255,255,0.2);
+            z-index: 20;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0.8;
+        }
+        .glass-dot::before {
+            content: '';
+            position: absolute;
+            width: 60%;
+            height: 1px;
+            background: rgba(0,0,0,0.2);
+            transform: rotate(45deg);
+        }
+        .glass-dot::after {
+            content: '';
+            position: absolute;
+            width: 1px;
+            height: 60%;
+            background: rgba(0,0,0,0.2);
+            transform: rotate(45deg);
+        }
+        .gd-tl { top: 6px; left: 6px; }
+        .gd-tr { top: 6px; right: 6px; }
+        .gd-bl { bottom: 6px; left: 6px; }
+        .gd-br { bottom: 6px; right: 6px; }
+
+        .cassette-serial {
+            position: absolute;
+            left: 20px;
+            bottom: 60px;
+            font-size: 7px;
+            font-family: 'JetBrains Mono', monospace;
+            color: rgba(71, 85, 105, 0.3);
+            letter-spacing: 2px;
+            z-index: 5;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* Dark mode support for glassmorphism cards */
+        .dark .glass-meeting-card {
+            background: linear-gradient(145deg, rgba(30, 41, 59, 0.5) 0%, rgba(30, 41, 59, 0.35) 50%, rgba(30, 41, 59, 0.45) 100%);
+            border-color: rgba(255, 255, 255, 0.12);
+            box-shadow:
+                0 24px 48px -12px rgba(0, 0, 0, 0.35),
+                0 12px 24px -8px rgba(0, 0, 0, 0.25),
+                inset 0 1px 0 rgba(255, 255, 255, 0.08),
+                inset 0 -1px 2px rgba(0, 0, 0, 0.25);
+        }
+        .dark .glass-meeting-card::before {
+            background: linear-gradient(135deg, rgba(255,255,255,0.08) 0%, transparent 50%, rgba(255,255,255,0.03) 100%);
+        }
+        .dark .glass-meeting-card:hover {
+            background: linear-gradient(145deg, rgba(30, 41, 59, 0.6) 0%, rgba(30, 41, 59, 0.45) 50%, rgba(30, 41, 59, 0.55) 100%);
+            border-color: rgba(255, 255, 255, 0.18);
+            box-shadow:
+                0 32px 64px -20px rgba(0, 0, 0, 0.45),
+                0 16px 32px -12px rgba(0, 0, 0, 0.35),
+                inset 0 1px 0 rgba(255, 255, 255, 0.12),
+                inset 0 -1px 2px rgba(0, 0, 0, 0.35);
+        }
+        .dark .card-face {
+            background: rgba(30, 41, 59, 0.3);
+            border-color: rgba(255, 255, 255, 0.08);
+        }
+        .dark .bottom-info {
+            background: rgba(30, 41, 59, 0.3);
+            border-color: rgba(255, 255, 255, 0.08);
+        }
+    </style>
+    <script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#4F46E5",
+                        "indigo-custom": "#4F46E5",
+                        "background-light": "#f6f6f8",
+                        "background-dark": "#111521",
+                    },
+                    fontFamily: {
+                        "display": ["Arimo", "Noto Sans SC"]
+                    },
+                    borderRadius: { "DEFAULT": "0.5rem", "lg": "1rem", "xl": "1.5rem", "full": "9999px" },
+                },
+            },
+        }
+    </script>
+</head>
+
+<body class="min-h-screen font-display text-slate-800">
+    <div class="bg-orb w-[480px] h-[480px] bg-violet-300 top-[-120px] right-[-120px]" style="opacity:0.55"></div>
+    <div class="bg-orb w-[560px] h-[560px] bg-cyan-200 bottom-[-150px] left-[-150px]" style="opacity:0.5"></div>
+
+    <header class="flex items-center justify-between px-8 h-16 glass-panel sticky top-0 z-50 border-b-0 relative">
+        <div class="flex items-center gap-3">
+            <img src="./company-logo.png" alt="公司Logo" class="h-8 w-auto object-contain">
+            <h2 class="text-slate-800 text-lg font-bold tracking-tight">智能会议助手</h2>
+        </div>
+        <nav class="hidden md:flex items-center gap-8 absolute left-1/2 -translate-x-1/2">
+            <a class="text-slate-600 text-sm font-medium hover:text-primary transition-colors" href="./首页.html">首页</a>
+            <a class="text-primary text-sm font-semibold relative after:content-[''] after:absolute after:-bottom-2 after:left-0 after:w-full after:h-0.5 after:bg-primary after:rounded-full"
+                href="./会议列表.html">会议列表</a>
+        </nav>
+        <div class="flex items-center gap-5">
+            <div class="relative group">
+                <button class="glass-button size-9 rounded-full flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[20px] text-slate-600">settings</span>
+                </button>
+                <div
+                    class="absolute right-0 top-full mt-2 w-44 py-2 rounded-xl glass-dropdown opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50">
+                    <a href="./会议纪要.html?openVoiceprint=1"
+                        class="flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:text-primary hover:bg-white/40 transition-colors">
+                        <span class="material-symbols-outlined text-base">record_voice_over</span>
+                        声纹管理
+                    </a>
+                    <a href="./会议纪要.html?openChannelConfig=1"
+                        class="flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:text-primary hover:bg-white/40 transition-colors">
+                        <span class="material-symbols-outlined text-base">hub</span>
+                        渠道管理
+                    </a>
+                </div>
+            </div>
+        </div>
+    </header>
+    <main class="max-w-7xl mx-auto px-6 py-4">
+        <div class="glass-panel rounded-xl p-4 mb-6 flex flex-wrap gap-4 items-end">
+            <div class="flex-1 min-w-[280px]">
+                <label
+                    class="block text-xs font-semibold text-slate-500 mb-2 uppercase tracking-wider ml-1">会议名称检索</label>
+                <div class="relative">
+                    <span
+                        class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xl">search</span>
+                    <input class="glass-input w-full pl-10 pr-4 py-2.5 rounded-lg text-sm placeholder:text-slate-400"
+                        placeholder="请输入关键词搜索..." type="text" />
+                </div>
+            </div>
+            <div class="w-56">
+                <label
+                    class="block text-xs font-semibold text-slate-500 mb-2 uppercase tracking-wider ml-1">日期范围</label>
+                <div class="relative">
+                    <span
+                        class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xl">calendar_today</span>
+                    <input class="glass-input w-full pl-10 pr-4 py-2.5 rounded-lg text-sm text-slate-600" type="date" />
+                </div>
+            </div>
+            <div class="w-56">
+                <label
+                    class="block text-xs font-semibold text-slate-500 mb-2 uppercase tracking-wider ml-1">来源渠道</label>
+                <div class="relative">
+                    <select class="glass-input w-full px-4 py-2.5 rounded-lg text-sm appearance-none text-slate-600">
+                        <option>全部来源</option>
+                        <option>实时语音会议</option>
+                        <option>上传音视频</option>
+                    </select>
+                    <span
+                        class="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">expand_more</span>
+                </div>
+            </div>
+            <button
+                class="px-6 py-2.5 bg-white/50 hover:bg-white/70 text-slate-600 font-medium rounded-xl transition-all text-sm border border-white/40 backdrop-blur-sm">
+                重置筛选
+            </button>
+        </div>
+
+        <!-- 磁带卡片列表容器 -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 mb-8">
+
+            <!-- 卡片 1 -->
+            <div class="glass-meeting-card group has-accent card-theme-orange">
+
+                <div class="cassette-serial">MC-60-STRATEGIC-A</div>
+
+                <!-- Card Face Area -->
+                <div class="card-face">
+                    <div class="face-lines"></div>
+
+                    <div class="relative z-10">
+                        <div class="card-header flex justify-between items-center"
+                            style="background: #7e80f7;">
+                            <h3 class="font-bold text-lg leading-tight flex-1 drop-shadow-sm font-sans truncate pr-2"
+                                title="2026年度战略规划周例会-项目A">2026年度战略规划周例会-项目A</h3>
+                            <span class="card-source-badge is-live shrink-0" aria-label="来源：会议">
+                                <span class="card-source-dot"></span>
+                                <span>会议</span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Progress Indicator -->
+                <div class="card-progress">
+                    <div class="reel-hole">
+                        <div class="reel-teeth spin-hover"></div>
+                    </div>
+                    <div class="progress-window" style="--progress:36%;">
+                        <div class="progress-window-fill"></div>
+                        <span class="progress-window-time">32分钟</span>
+                    </div>
+                    <div class="reel-hole">
+                        <div class="reel-teeth spin-hover"></div>
+                    </div>
+                </div>
+
+                <!-- Speaker Info -->
+                <div class="px-4 py-2 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="speaker-meta-chip">5人参会</span>
+                        <div class="speaker-avatars">
+                            <div class="speaker-avatars-track">
+                                <div class="speaker-avatar">张三丰</div>
+                                <div class="speaker-avatar">李四光</div>
+                                <div class="speaker-avatar">王思聪</div>
+                                <div class="speaker-avatar">赵六</div>
+                                <div class="speaker-avatar">钱七</div>
+                                <div class="speaker-avatar">张三丰</div>
+                                <div class="speaker-avatar">李四光</div>
+                                <div class="speaker-avatar">王思聪</div>
+                                <div class="speaker-avatar">赵六</div>
+                                <div class="speaker-avatar">钱七</div>
+                            </div>
+                        </div>
+                    </div>
+                    <span class="text-[10px] font-mono tracking-wider uppercase text-slate-500">刚刚创建</span>
+                </div>
+
+                <!-- Bottom Info Bar -->
+                <div class="bottom-info">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest mr-1">关键词</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/55 text-slate-600 border border-white/65">预算</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/55 text-slate-600 border border-white/65">供应链</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+                        <span class="text-[10px] font-bold text-rose-600 tracking-wider">已中断</span>
+                    </div>
+                </div>
+                <!-- Hover Overlay -->
+                <div class="card-hover-overlay">
+                    <div class="card-hover-summary">
+                        <div class="card-hover-summary-title">摘要信息</div>
+                        <div class="card-hover-summary-text">预算与资源分配已确认，当前主要风险为供应链稳定性，会议建议先明确替代方案与阶段责任人。</div>
+                    </div>
+                    <div class="card-hover-actions">
+                        <a href="./会议中断.html" class="card-hover-action is-primary">查看</a>
+                        <button class="card-hover-action" type="button">删除</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 卡片 2 -->
+            <div class="glass-meeting-card group has-accent card-theme-blue">
+
+                <div class="cassette-serial">MC-90-SECURITY-B</div>
+
+                <div class="card-face">
+                    <div class="face-lines"></div>
+                    <div class="relative z-10">
+                        <div class="card-header flex justify-between items-center"
+                            style="background: #7e80f7;">
+                            <h3 class="font-bold text-lg leading-tight flex-1 drop-shadow-sm font-sans flex items-center gap-1.5 truncate pr-2"
+                                title="第三季度国产化软件适配讨论">
+                                <span class="material-symbols-outlined text-[18px] shrink-0">lock</span><span
+                                    class="truncate">第三季度国产化软件适配讨论</span>
+                            </h3>
+                            <span class="card-source-badge is-live shrink-0" aria-label="来源：会议">
+                                <span class="card-source-dot"></span>
+                                <span>会议</span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card-progress">
+                    <div class="reel-hole">
+                        <div class="reel-teeth spin-hover"></div>
+                    </div>
+                    <div class="progress-window" style="--progress:82%;">
+                        <div class="progress-window-fill"></div>
+                        <span class="progress-window-time">1小时15分</span>
+                    </div>
+                    <div class="reel-hole">
+                        <div class="reel-teeth spin-hover"></div>
+                    </div>
+                </div>
+
+                <!-- Speaker Info -->
+                <div class="px-4 py-2 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="speaker-meta-chip">4人参会</span>
+                        <div class="speaker-avatars">
+                            <div class="speaker-avatars-track">
+                                <div class="speaker-avatar">陈独秀</div>
+                                <div class="speaker-avatar">刘德华</div>
+                                <div class="speaker-avatar">赵匡胤</div>
+                                <div class="speaker-avatar">孙悟空</div>
+                                <div class="speaker-avatar">陈独秀</div>
+                                <div class="speaker-avatar">刘德华</div>
+                                <div class="speaker-avatar">赵匡胤</div>
+                                <div class="speaker-avatar">孙悟空</div>
+                            </div>
+                        </div>
+                    </div>
+                    <span class="text-[10px] font-mono tracking-wider uppercase text-slate-500">3小时前</span>
+                </div>
+
+                <div class="bottom-info">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest mr-1">关键词</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/55 text-slate-600 border border-white/65">国产化</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/55 text-slate-600 border border-white/65">适配</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
+                        <span class="text-[10px] font-bold text-indigo-600 tracking-wider">处理中</span>
+                    </div>
+                </div>
+                <div class="card-hover-overlay">
+                    <div class="card-hover-summary">
+                        <div class="card-hover-summary-title">摘要信息</div>
+                        <div class="card-hover-summary-text">国产化适配方向已达成共识，后续重点是兼容性验证与安全边界审计，流程进入处理中阶段。</div>
+                    </div>
+                    <div class="card-hover-actions">
+                        <a href="javascript:void(0)" onclick="requirePassword('./会议纪要.html')" class="card-hover-action is-primary">查看</a>
+                        <button class="card-hover-action" type="button">删除</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 卡片 3 -->
+            <div class="glass-meeting-card group has-accent card-theme-yellow">
+
+                <div class="cassette-serial">MC-120-REPORT-C</div>
+
+                <div class="card-face">
+                    <div class="face-lines"></div>
+                    <div class="relative z-10">
+                        <div class="card-header flex justify-between items-center"
+                            style="background: #7e80f7;">
+                            <h3 class="font-bold text-lg leading-tight flex-1 drop-shadow-sm font-sans truncate pr-2"
+                                title="重点客户信创项目进度汇报">重点客户信创项目进度汇报</h3>
+                            <span class="card-source-badge is-file shrink-0" aria-label="来源：录音">
+                                <span class="material-symbols-outlined">audio_file</span>
+                                <span>录音</span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card-progress">
+                    <div class="reel-hole">
+                        <div class="reel-teeth spin-hover"></div>
+                    </div>
+                    <div class="progress-window" style="--progress:64%;">
+                        <div class="progress-window-fill"></div>
+                        <span class="progress-window-time">58分钟</span>
+                    </div>
+                    <div class="reel-hole">
+                        <div class="reel-teeth spin-hover"></div>
+                    </div>
+                </div>
+
+                <!-- Speaker Info -->
+                <div class="px-4 py-2 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="speaker-meta-chip">7人参会</span>
+                        <div class="speaker-avatars">
+                            <div class="speaker-avatars-track">
+                                <div class="speaker-avatar">周杰伦</div>
+                                <div class="speaker-avatar">吴亦凡</div>
+                                <div class="speaker-avatar">郑成功</div>
+                                <div class="speaker-avatar">王菲</div>
+                                <div class="speaker-avatar">刘强东</div>
+                                <div class="speaker-avatar">马化腾</div>
+                                <div class="speaker-avatar">马云</div>
+                                <div class="speaker-avatar">周杰伦</div>
+                                <div class="speaker-avatar">吴亦凡</div>
+                                <div class="speaker-avatar">郑成功</div>
+                                <div class="speaker-avatar">王菲</div>
+                                <div class="speaker-avatar">刘强东</div>
+                                <div class="speaker-avatar">马化腾</div>
+                                <div class="speaker-avatar">马云</div>
+                            </div>
+                        </div>
+                    </div>
+                    <span class="text-[10px] font-mono tracking-wider uppercase text-slate-500">昨天</span>
+                </div>
+
+                <div class="bottom-info">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest mr-1">关键词</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/55 text-slate-600 border border-white/65">汇报</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/55 text-slate-600 border border-white/65">进度</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                        <span class="text-[10px] font-bold text-amber-600 tracking-wider">转写中</span>
+                    </div>
+                </div>
+                <div class="card-hover-overlay">
+                    <div class="card-hover-summary">
+                        <div class="card-hover-summary-title">摘要信息</div>
+                        <div class="card-hover-summary-text">客户汇报聚焦里程碑进展与资源缺口，当前转写中，建议优先整理风险项和下一阶段交付时间。</div>
+                    </div>
+                    <div class="card-hover-actions">
+                        <a href="./实时转录.html" class="card-hover-action is-primary">查看</a>
+                        <button class="card-hover-action" type="button">删除</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 卡片 4 -->
+            <div class="glass-meeting-card group has-accent card-theme-teal">
+
+                <div class="cassette-serial">MC-90-OPERATIONS-D</div>
+
+                <div class="card-face">
+                    <div class="face-lines"></div>
+                    <div class="relative z-10">
+                        <div class="card-header flex justify-between items-center"
+                            style="background: #7e80f7;">
+                            <h3 class="font-bold text-lg leading-tight flex-1 drop-shadow-sm font-sans truncate pr-2"
+                                title="2月运营数据分析及效能评估">2月运营数据分析及效能评估</h3>
+                            <span class="card-source-badge is-file shrink-0" aria-label="来源：录音">
+                                <span class="material-symbols-outlined">audio_file</span>
+                                <span>录音</span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card-progress">
+                    <div class="reel-hole">
+                        <div class="reel-teeth spin-hover"></div>
+                    </div>
+                    <div class="progress-window" style="--progress:50%;">
+                        <div class="progress-window-fill"></div>
+                        <span class="progress-window-time">45分钟</span>
+                    </div>
+                    <div class="reel-hole">
+                        <div class="reel-teeth spin-hover"></div>
+                    </div>
+                </div>
+
+                <!-- Speaker Info -->
+                <div class="px-4 py-2 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="speaker-meta-chip">3人参会</span>
+                        <div class="speaker-avatars">
+                            <div class="speaker-avatars-track">
+                                <div class="speaker-avatar">郑爽</div>
+                                <div class="speaker-avatar">钱学森</div>
+                                <div class="speaker-avatar">冯小刚</div>
+                                <div class="speaker-avatar">郑爽</div>
+                                <div class="speaker-avatar">钱学森</div>
+                                <div class="speaker-avatar">冯小刚</div>
+                            </div>
+                        </div>
+                    </div>
+                    <span class="text-[10px] font-mono tracking-wider uppercase text-slate-500">2天前</span>
+                </div>
+
+                <div class="bottom-info">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest mr-1">关键词</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/55 text-slate-600 border border-white/65">运营</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/55 text-slate-600 border border-white/65">复盘</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        <span class="text-[10px] font-bold text-emerald-600 tracking-wider">已完成</span>
+                    </div>
+                </div>
+                <div class="card-hover-overlay">
+                    <div class="card-hover-summary">
+                        <div class="card-hover-summary-title">摘要信息</div>
+                        <div class="card-hover-summary-text">运营复盘结论已整理完成，核心指标稳定，建议直接查看纪要确认行动项后进入归档流程。</div>
+                    </div>
+                    <div class="card-hover-actions">
+                        <a href="./会议纪要.html" class="card-hover-action is-primary">查看</a>
+                        <button class="card-hover-action" type="button">删除</button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- 分页控件 -->
+        <div class="glass-panel rounded-xl px-4 py-3 flex items-center justify-between">
+            <p class="text-[13px] text-slate-500 font-medium">显示 1 到 4 共 24 条会议记录</p>
+            <div class="flex items-center space-x-2">
+                <button
+                    class="w-9 h-9 flex items-center justify-center rounded-lg border border-white/50 text-slate-400 hover:bg-white/60 transition-all">
+                    <span class="material-symbols-outlined text-xl">chevron_left</span>
+                </button>
+                <button
+                    class="w-9 h-9 rounded-lg bg-primary text-white text-[13px] font-bold shadow-lg shadow-primary/20">1</button>
+                <button
+                    class="w-9 h-9 rounded-lg hover:bg-white/60 text-slate-600 text-[13px] font-medium transition-all">2</button>
+                <button
+                    class="w-9 h-9 rounded-lg hover:bg-white/60 text-slate-600 text-[13px] font-medium transition-all">3</button>
+                <button
+                    class="w-9 h-9 flex items-center justify-center rounded-lg border border-white/50 text-slate-400 hover:bg-white/60 transition-all">
+                    <span class="material-symbols-outlined text-xl">chevron_right</span>
+                </button>
+            </div>
+        </div>
+    </main>
+    <footer class="max-w-7xl mx-auto px-6 py-3 text-center text-slate-400 text-xs tracking-wide">
+        © 2026 智能会议助手 · 安全合规本地化会议解决方案
+    </footer>
+
+    <!-- 密码验证弹窗 -->
+    <div id="password-modal" class="hidden fixed inset-0 z-[100] flex items-center justify-center p-6">
+        <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm transition-opacity"
+            onclick="closePasswordModal()"></div>
+        <div class="relative w-full max-w-sm bg-white/90 backdrop-blur-xl border border-white/50 rounded-2xl shadow-2xl p-6 transform transition-all duration-300 scale-95 opacity-0"
+            id="password-modal-content">
+            <div class="flex items-center gap-3 mb-4">
+                <div class="w-10 h-10 bg-rose-100 rounded-full flex items-center justify-center">
+                    <span class="material-symbols-outlined text-rose-600">lock</span>
+                </div>
+                <div>
+                    <h3 class="text-lg font-bold text-slate-800">需要访问密码</h3>
+                    <p class="text-xs text-slate-500">该会议已开启加密保护</p>
+                </div>
+            </div>
+            <input type="password" id="meeting-password-input"
+                class="w-full bg-white border border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-800 placeholder:text-slate-400 focus:ring-2 focus:ring-primary/20 focus:border-primary/50 outline-none transition-all shadow-sm mb-5"
+                placeholder="请输入会议密码" />
+            <div class="flex justify-end gap-3">
+                <button
+                    class="px-4 py-2 text-sm font-medium text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200 transition-all"
+                    onclick="closePasswordModal()">取消</button>
+                <button
+                    class="px-5 py-2 text-sm font-bold text-white bg-primary rounded-xl hover:bg-indigo-700 transition-all shadow-md shadow-primary/25"
+                    onclick="verifyPassword()">确认进入</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 摘要弹窗 1 -->
+    <div id="modal-1-overlay" class="summary-modal-overlay hidden" onclick="closeSummaryModal('modal-1')"></div>
+    <div id="modal-1" class="summary-modal hidden">
+        <button class="summary-modal-close" onclick="closeSummaryModal('modal-1')">
+            <span class="material-symbols-outlined text-lg">close</span>
+        </button>
+        <div class="summary-modal-header">
+            <span class="material-symbols-outlined text-orange-600">lightbulb</span>
+            <span class="text-sm font-bold text-slate-700 uppercase tracking-wider">会议摘要</span>
+        </div>
+        <p class="text-sm text-slate-600 leading-relaxed mb-3">
+            讨论了Q1项目预算分配，确定技术团队扩招5人，产品上线排期调整至3月底，识别出第三方接口延迟为当前最大风险点。
+        </p>
+        <div class="flex flex-wrap gap-2">
+            <span class="text-xs px-3 py-1 bg-orange-100 text-orange-700 rounded-full font-medium">预算</span>
+            <span class="text-xs px-3 py-1 bg-orange-100 text-orange-700 rounded-full font-medium">排期</span>
+            <span class="text-xs px-3 py-1 bg-orange-100 text-orange-700 rounded-full font-medium">风险</span>
+        </div>
+    </div>
+
+    <!-- 摘要弹窗 2 -->
+    <div id="modal-2-overlay" class="summary-modal-overlay hidden" onclick="closeSummaryModal('modal-2')"></div>
+    <div id="modal-2" class="summary-modal hidden">
+        <button class="summary-modal-close" onclick="closeSummaryModal('modal-2')">
+            <span class="material-symbols-outlined text-lg">close</span>
+        </button>
+        <div class="summary-modal-header">
+            <span class="material-symbols-outlined text-blue-600">lightbulb</span>
+            <span class="text-sm font-bold text-slate-700 uppercase tracking-wider">会议摘要</span>
+        </div>
+        <p class="text-sm text-slate-600 leading-relaxed mb-3">
+            重点讨论了数据库国产化替代方案，确定MySQL迁移至达梦数据库的技术路线，要求3月15日前完成兼容性测试并输出报告。
+        </p>
+        <div class="flex flex-wrap gap-2">
+            <span class="text-xs px-3 py-1 bg-blue-100 text-blue-700 rounded-full font-medium">国产化</span>
+            <span class="text-xs px-3 py-1 bg-blue-100 text-blue-700 rounded-full font-medium">适配</span>
+            <span class="text-xs px-3 py-1 bg-blue-100 text-blue-700 rounded-full font-medium">测试</span>
+        </div>
+    </div>
+
+    <!-- 摘要弹窗 3 -->
+    <div id="modal-3-overlay" class="summary-modal-overlay hidden" onclick="closeSummaryModal('modal-3')"></div>
+    <div id="modal-3" class="summary-modal hidden">
+        <button class="summary-modal-close" onclick="closeSummaryModal('modal-3')">
+            <span class="material-symbols-outlined text-lg">close</span>
+        </button>
+        <div class="summary-modal-header">
+            <span class="material-symbols-outlined text-amber-600">lightbulb</span>
+            <span class="text-sm font-bold text-slate-700 uppercase tracking-wider">会议摘要</span>
+        </div>
+        <p class="text-sm text-slate-600 leading-relaxed mb-3">
+            重点客户信创项目当前进度75%，讨论了下周交付里程碑计划，确认客户需求变更已同步至研发，需加强每日站会跟进。
+        </p>
+        <div class="flex flex-wrap gap-2">
+            <span class="text-xs px-3 py-1 bg-amber-100 text-amber-700 rounded-full font-medium">客户</span>
+            <span class="text-xs px-3 py-1 bg-amber-100 text-amber-700 rounded-full font-medium">交付</span>
+            <span class="text-xs px-3 py-1 bg-amber-100 text-amber-700 rounded-full font-medium">里程碑</span>
+        </div>
+    </div>
+
+    <!-- 摘要弹窗 4 -->
+    <div id="modal-4-overlay" class="summary-modal-overlay hidden" onclick="closeSummaryModal('modal-4')"></div>
+    <div id="modal-4" class="summary-modal hidden">
+        <button class="summary-modal-close" onclick="closeSummaryModal('modal-4')">
+            <span class="material-symbols-outlined text-lg">close</span>
+        </button>
+        <div class="summary-modal-header">
+            <span class="material-symbols-outlined text-teal-600">lightbulb</span>
+            <span class="text-sm font-bold text-slate-700 uppercase tracking-wider">会议摘要</span>
+        </div>
+        <p class="text-sm text-slate-600 leading-relaxed mb-3">
+            2月运营数据整体达标率92%，人效提升15%。讨论了Q1 OKR完成进度，确定了3月重点优化客服响应时效目标。
+        </p>
+        <div class="flex flex-wrap gap-2">
+            <span class="text-xs px-3 py-1 bg-teal-100 text-teal-700 rounded-full font-medium">数据</span>
+            <span class="text-xs px-3 py-1 bg-teal-100 text-teal-700 rounded-full font-medium">效能</span>
+            <span class="text-xs px-3 py-1 bg-teal-100 text-teal-700 rounded-full font-medium">OKR</span>
+        </div>
+    </div>
+
+    <script>
+        let pendingUrl = '';
+        function requirePassword(url) {
+            pendingUrl = url;
+            const modal = document.getElementById('password-modal');
+            const content = document.getElementById('password-modal-content');
+            const input = document.getElementById('meeting-password-input');
+
+            modal.classList.remove('hidden');
+            // Give a tiny delay for CSS transition
+            setTimeout(() => {
+                content.classList.remove('scale-95', 'opacity-0');
+                content.classList.add('scale-100', 'opacity-100');
+            }, 10);
+
+            input.value = '';
+            input.classList.remove('ring-2', 'ring-rose-500', 'border-rose-500');
+            setTimeout(() => input.focus(), 100);
+        }
+        function closePasswordModal() {
+            const modal = document.getElementById('password-modal');
+            const content = document.getElementById('password-modal-content');
+
+            content.classList.remove('scale-100', 'opacity-100');
+            content.classList.add('scale-95', 'opacity-0');
+
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                pendingUrl = '';
+            }, 300);
+        }
+        function verifyPassword() {
+            const pwd = document.getElementById('meeting-password-input').value;
+            if (pwd.length > 0) {
+                window.location.href = pendingUrl;
+            } else {
+                document.getElementById('meeting-password-input').classList.add('ring-2', 'ring-rose-500', 'border-rose-500');
+            }
+        }
+
+        // Add enter key support
+        document.getElementById('meeting-password-input').addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') {
+                verifyPassword();
+            }
+        });
+
+        // Summary Modal Functions
+        function openSummaryModal(modalId) {
+            const modal = document.getElementById(modalId);
+            const overlay = document.getElementById(modalId + '-overlay');
+            if (modal && overlay) {
+                // Close other modals first
+                document.querySelectorAll('.summary-modal').forEach(m => {
+                    if (m.id !== modalId) {
+                        m.classList.add('hidden');
+                        const ov = document.getElementById(m.id + '-overlay');
+                        if (ov) ov.classList.add('hidden');
+                    }
+                });
+
+                overlay.classList.remove('hidden');
+                modal.classList.remove('hidden');
+            }
+        }
+
+        function closeSummaryModal(modalId) {
+            const modal = document.getElementById(modalId);
+            const overlay = document.getElementById(modalId + '-overlay');
+            if (modal && overlay) {
+                modal.classList.add('hidden');
+                overlay.classList.add('hidden');
+            }
+        }
+
+        // Close summary modal on ESC key
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                document.querySelectorAll('.summary-modal').forEach(m => {
+                    if (!m.classList.contains('hidden')) {
+                        closeSummaryModal(m.id);
+                    }
+                });
+            }
+        });
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,7 @@
+ 
+<view class="fixed-bottom ">
+  <view class="menu-item " wx:for="{{menus}}" wx:key="index" bind:tap="onClick" data-index="{{item.id}}"> 
+    <t-icon name="{{item.icon}}" size="48rpx" />
+    <text class="menu-text">{{item.name}}</text>
+  </view>
+</view>

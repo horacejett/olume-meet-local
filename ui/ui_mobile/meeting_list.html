@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>会议列表 - Meeting List</title>
+<!-- Tailwind CSS CDN -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- Google Fonts for Material Icons -->
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet"/>
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'meeting-bg': '#f0f4f8',
+            'status-green-bg': '#e6f9f1',
+            'status-green-text': '#52c41a',
+            'status-blue-bg': '#e6f0ff',
+            'status-blue-text': '#1890ff',
+            'status-gray-bg': '#f5f5f5',
+            'status-gray-text': '#8c8c8c',
+            'sapphire-blue': '#0b50da',
+            'type-realtime-bg': '#e7eefe',
+            'type-realtime-text': '#0b50da',
+            'type-recording-bg': '#f0f2f5',
+            'type-recording-text': '#64748b',
+          }
+        }
+      }
+    }
+  </script>
+<style data-purpose="custom-layout">
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: linear-gradient(180deg, #ffffff 0%, #eef2f7 100%);
+      min-height: 100vh;
+    }
+    .safe-area-bottom {
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .meeting-card {
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
+    }
+    .hide-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .hide-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="flex flex-col">
+<!-- BEGIN: Header -->
+<header class="bg-white pt-10 pb-4 px-4 sticky top-0 z-10" data-purpose="page-header">
+<h1 class="text-center text-lg font-bold text-slate-800 mb-4">会议列表</h1>
+<!-- Search Bar Container -->
+<div class="relative flex items-center bg-white border border-gray-100 rounded-full shadow-sm px-4 py-2">
+<span class="material-icons text-gray-400 text-lg mr-2">search</span>
+<input class="w-full border-none p-0 focus:ring-0 text-sm placeholder-gray-400" placeholder="搜索会议" type="text"/>
+</div>
+</header>
+<!-- END: Header -->
+<!-- BEGIN: Meeting List Content -->
+<main class="flex-grow px-4 py-4 space-y-4 mb-20" data-purpose="meeting-list">
+<!-- Card 1: Completed, Real-time -->
+<section class="meeting-card bg-white rounded-2xl p-5 flex flex-col space-y-3 cursor-pointer" data-purpose="meeting-item" onclick="window.location.href='meeting_detail_summary.html'">
+<div class="flex justify-between items-start">
+<h2 class="text-base font-bold text-slate-800 flex-1 pr-4 leading-snug">2024年第一季度营销战略规划会议</h2>
+<span class="px-2 py-1 rounded text-[10px] font-medium bg-status-green-bg text-status-green-text">已完成</span>
+</div>
+<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+<div class="flex items-center text-slate-500 text-xs">
+<span class="material-icons text-sm mr-1">calendar_today</span>
+<span>2024-03-20 14:00</span>
+</div>
+<div class="flex items-center text-slate-500 text-xs">
+<span class="material-icons text-sm mr-1">timer</span>
+<span>时长：1小时20分</span>
+</div>
+<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-type-realtime-bg text-type-realtime-text">实时会议</span>
+</div>
+<div class="flex items-center space-x-2 pt-1">
+<span class="text-[10px] text-slate-400 font-medium uppercase tracking-wider">参会人员</span>
+<div class="flex -space-x-2 overflow-x-auto hide-scrollbar py-1">
+<img alt="User" class="w-6 h-6 rounded-full border-2 border-white bg-slate-200" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCjSFba-00XH_edycDEBbgxG97JxsXL9TMtsdzPCn8x8JrUwWeglBq8OX-SDRv9tDtzdcEvAOZ3Bkt7geem2ZnC_dgrrjAdgthyXX8_ayxD67uxxRHQTs5rcNSwhk-w9bXp59wguyWDu-rPJ2Fytrf_SRpFNZzQhHyjlFNUpS9eU2cIPIgpsKmeXpEGVeLMvR-W0EjqLuL_iMEINlU1W77nl5q3_oaYSE28GAT-GDfGmEJiw8fI-8w6avO7nvRo_-kAjU9FIxZ-ESg"/>
+<img alt="User" class="w-6 h-6 rounded-full border-2 border-white bg-slate-200" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAamc-v9CC_29CuMO1fi6llQT9bUnNLHFr9QZgqG7m3Nkw_JC8WJV40waDV5za9OxhhpV6_0n9ywHbiPvTDlrd1NCvJP8oR6sLbe02owYT8_tR6qScXSrdVZhfwXGm68SW8DLKX52k_aTR3jS3-6wPbJOvdlvCX8ChEnATOyecL6tNDEHiwmqZ7UYBVR11TCYfzMuJYIlO1qtZTyOmS2P5nR2bWJAj4_Uy06IFECbHgjJcAlG1k2qVMDhATYcMoBRtHc1k2B7LGcY0"/>
+<img alt="User" class="w-6 h-6 rounded-full border-2 border-white bg-slate-200" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDzwS7D_w0X1xflf_Ty-Q_9rS5dJPbB0LhnIhsl0ubWI6eta_8p_-CRPwpIs2cA5nrrZSFcs9oGpoASQ6r3g6Ul5MayGdepRhXKwiamZ1z5UtWPJ_SJQoFUoGj8qNz43YFfWPl3vOWNTF0irpNP3Xfjv2V4A7OV19xPNgHmzJUX6tHcnwaP7SKQg5pWq-op6AFD6fHh0RaOP7x2m8vIY-sxeY9a63D9xXYjZrWNQW6FXko4y6k7cxfwYPLy0Xbk6-YTKP_mRbO8Eos"/>
+<div class="w-6 h-6 rounded-full border-2 border-white bg-slate-100 flex items-center justify-center text-[8px] text-slate-500">+5</div>
+</div>
+</div>
+</section>
+<!-- Card 2: Recording, Real-time -->
+<section class="meeting-card bg-white rounded-2xl p-5 flex flex-col space-y-3 cursor-pointer" data-purpose="meeting-item" onclick="window.location.href='meeting_recording_live.html'">
+<div class="flex justify-between items-start">
+<h2 class="text-base font-bold text-slate-800 flex-1 pr-4 leading-snug">产品V2.0需求评审研讨会</h2>
+<div class="flex items-center space-x-1 px-2 py-1 rounded text-[10px] font-medium bg-status-blue-bg text-status-blue-text">
+<span class="w-1.5 h-1.5 bg-status-blue-text rounded-full animate-pulse"></span>
+<span>录制中</span>
+</div>
+</div>
+<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+<div class="flex items-center text-slate-500 text-xs">
+<span class="material-icons text-sm mr-1">schedule</span>
+<span>2024-03-21 09:30</span>
+</div>
+<div class="flex items-center text-slate-500 text-xs">
+<span class="material-icons text-sm mr-1">timer</span>
+<span>时长：进行中</span>
+</div>
+<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-type-realtime-bg text-type-realtime-text">实时会议</span>
+</div>
+<div class="flex items-center space-x-2 pt-1">
+<span class="text-[10px] text-slate-400 font-medium uppercase tracking-wider">参会人员</span>
+<div class="flex -space-x-2 overflow-x-auto hide-scrollbar py-1">
+<img alt="User" class="w-6 h-6 rounded-full border-2 border-white bg-slate-200" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBX1GCRVWPgmh3EKz0CVBOes4qYC4gq566vVoARBNVZTjZqzcrbWgC5B-ii0PjGpx9xKp3-OMSkwjT6jqR749vLI9mkk0F0lfjS5e6sWkJ5Z9zArVf3neQyxDyjLzJZYfT5Fwb5rhVIG55Fk_MXMmkz5_supSzp6hfSr-ajcJt_ocSmgBxAOClIN7AE2KKTpxw5jtxGDNL3_VGCmK5i4BGQgw6b8gErjZcPsuH-GiDkuBFk9NThIyeI8qVMSGKylRpxvU76jEdGy6s"/>
+<img alt="User" class="w-6 h-6 rounded-full border-2 border-white bg-slate-200" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCle1kusaRFqHr5n-GGH9HVHIWjt8SYmoAg-d0i_d0xrJYzs3Syon8ZobWinJBmeN6_lwbHpuy11CRtsIrtvRVAKgrvtc5EIcYjxpJ5DPfALHmuJo1nnW7XFML2EIHzWmjHgLvei1Jhly5Deo3bfN16bJ2ve2Ro5_CAFL5kAxl_3cwMFy1-M6kPwaOmYF9jSOn2YphdS8uIZLKLdVwcMxv0iICDwAk48LTUZl-UFDZsCRGd0PFj53kSeO__PLq0FubrkkQTt_kzMuM"/>
+<img alt="User" class="w-6 h-6 rounded-full border-2 border-white bg-slate-200" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAvfOYDfNaNv05nrwK-jjedu3kDh3WSKJcTrrWhnV8ymwd56DKOYP46QdNr7G5xcdUUH4FsxKohXOKqDfP8w3yxkLKjJCLJ2Pvhz7GCpP6Bg-ZaenXLEZJfDBnFnxusJ8LdxyUz8XBGwh4Q16gjx_RnCMSxpv2diStgVTL4mff0h6diYM01lkYCIp1JBPUaT8QjlwAxSiyyPrmWx887UG4cR3HqnEIMiKXjTjh4hJXhnF142qskHcw_lhAO1pN3CvGs5S5J3m3wah0"/>
+<img alt="User" class="w-6 h-6 rounded-full border-2 border-white bg-slate-200" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDU6LTk70b_JB_nlKzIV9_RtF6AML8E2u0OoP-1RB6pGJKTgHWS8fGnGF1EOhoekjY00d9d1Ajz63baEHqmWBpdj1MYJhH5Y_F2AmMBRrAlKzF0Hd_W-x5HMwzWTL3DtRGxDrcLtzk25z44Adtg2RXbCVEBl66UtjWTq2Wj09Eiy9cCr9Jwum2NbaQ54Rz59NGxWg10KSxYT-5BdvArtUBRkl13c_VhO7_xDo2dVeLpKuO8ehS6XvIE8JLYnjc_n4Z7Z7640HSjFwQ"/>
+</div>
+</div>
+</section>
+<!-- Card 3: Completed, Recording -->
+<section class="meeting-card bg-white rounded-2xl p-5 flex flex-col space-y-3 cursor-pointer" data-purpose="meeting-item" onclick="window.location.href='meeting_detail_summary.html'">
+<div class="flex justify-between items-start">
+<h2 class="text-base font-bold text-slate-800 flex-1 pr-4 leading-snug">技术架构升级技术评审与讨论会</h2>
+<span class="px-2 py-1 rounded text-[10px] font-medium bg-status-green-bg text-status-green-text">已完成</span>
+</div>
+<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+<div class="flex items-center text-slate-500 text-xs">
+<span class="material-icons text-sm mr-1">calendar_today</span>
+<span>2024-03-18 16:00</span>
+</div>
+<div class="flex items-center text-slate-500 text-xs">
+<span class="material-icons text-sm mr-1">timer</span>
+<span>时长：45分钟</span>
+</div>
+<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-type-recording-bg text-type-recording-text">录音会议</span>
+</div>
+<div class="flex items-center space-x-2 pt-1">
+<span class="text-[10px] text-slate-400 font-medium uppercase tracking-wider">参会人员</span>
+<div class="flex space-x-2 overflow-x-auto hide-scrollbar py-1 no-wrap">
+<span class="text-[11px] text-slate-600 bg-slate-50 px-2 py-0.5 rounded border border-slate-100 whitespace-nowrap">张经理</span>
+<span class="text-[11px] text-slate-600 bg-slate-50 px-2 py-0.5 rounded border border-slate-100 whitespace-nowrap">王技术</span>
+<span class="text-[11px] text-slate-600 bg-slate-50 px-2 py-0.5 rounded border border-slate-100 whitespace-nowrap">李架构</span>
+<span class="text-[11px] text-slate-600 bg-slate-50 px-2 py-0.5 rounded border border-slate-100 whitespace-nowrap">赵测试</span>
+</div>
+</div>
+</section>
+<!-- Card 4: Failed, Recording -->
+<section class="meeting-card bg-white rounded-2xl p-5 flex flex-col space-y-3" data-purpose="meeting-item">
+<div class="flex justify-between items-start">
+<h2 class="text-base font-bold text-slate-800 flex-1 pr-4 leading-snug">年度供应商洽谈大会记录</h2>
+<span class="px-2 py-1 rounded text-[10px] font-medium bg-status-gray-bg text-status-gray-text">转写失败</span>
+</div>
+<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+<div class="flex items-center text-slate-500 text-xs">
+<span class="material-icons text-sm mr-1">calendar_today</span>
+<span>2024-03-15 10:00</span>
+</div>
+<div class="flex items-center text-slate-500 text-xs">
+<span class="material-icons text-sm mr-1">timer</span>
+<span>时长：2小时</span>
+</div>
+<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-type-recording-bg text-type-recording-text">录音会议</span>
+</div>
+<div class="flex items-center space-x-2 pt-1">
+<span class="text-[10px] text-slate-400 font-medium uppercase tracking-wider">参会人员</span>
+<div class="flex -space-x-2 overflow-x-auto hide-scrollbar py-1">
+<img alt="User" class="w-6 h-6 rounded-full border-2 border-white bg-slate-200" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAWKkIvc1S1B1-ryuAnFM2bka0IREqYcR2yPU8-OZqF_zX-xRDXmrFM4YTyF3ouygjjPd77w27oY7SHBhvgTYIB3L6bV9_2dIjnha8M8ApWItHkT8kyASW0SGeVlAq0exm5nOaFVM9INXy25aLoyGRFvZlbB-7y1ScsN2d9bnNOdpcCBI4NzpHShySB4_-P-bPrvNffyt91V9576FZOVceELSp1FnXpI7NQh6UozQgBQOVrVUqfYQ8mPh1Jp6JHoHmk8opWExOKDeU"/>
+<img alt="User" class="w-6 h-6 rounded-full border-2 border-white bg-slate-200" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAfXBskxnv6bRmFVx_t5jm_24MP1Hzxq2MaYDtSTct6DxNMStkWyyIrLLaG6v2dUIbTfU1mzSn0U3octo9lOq-5REWurk_4LeXNT4pGFr4pr1zDBYISSIhDhfuWU_qBb55M7MRVYyQC5HaoaexA7B1LEB6_VPugoXZMstKPZakklosZlZISTSmuBrWqgMXZEPTiE68A4hxIRea5FiZPjXlQY82x_JnwwIwG29-oTEewpLXu2e77v_whcnEce3SelAsMgXQENB44zeQ"/>
+</div>
+</div>
+</section>
+<!-- Card 5: Completed, Real-time -->
+<section class="meeting-card bg-white rounded-2xl p-5 flex flex-col space-y-3" data-purpose="meeting-item">
+<div class="flex justify-between items-start">
+<h2 class="text-base font-bold text-slate-800 flex-1 pr-4 leading-snug">全员大会开幕式</h2>
+<span class="px-2 py-1 rounded text-[10px] font-medium bg-status-green-bg text-status-green-text">已完成</span>
+</div>
+<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+<div class="flex items-center text-slate-500 text-xs">
+<span class="material-icons text-sm mr-1">schedule</span>
+<span>2024-03-10 09:00</span>
+</div>
+<div class="flex items-center text-slate-500 text-xs">
+<span class="material-icons text-sm mr-1">timer</span>
+<span>时长：35分钟</span>
+</div>
+<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-type-realtime-bg text-type-realtime-text">实时会议</span>
+</div>
+<div class="flex items-center space-x-2 pt-1">
+<span class="text-[10px] text-slate-400 font-medium uppercase tracking-wider">参会人员</span>
+<div class="flex -space-x-2 overflow-x-auto hide-scrollbar py-1">
+<img alt="User" class="w-6 h-6 rounded-full border-2 border-white bg-slate-200" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCZhxEFGS0RajMaNukvIe0jFFZA5XvAj2-tocD2jnN5t05WTPpcpDW3mZoaG4SDJLiyplj6jumSYp2aGu2QbnKwxEE14oipjxMniCZD36CxyFkX6cUh1giiDhaTpVf6tcoZPGFnwR1r1l2t1TWGjO4LmtcyX20qSZIRWjjcq6S8pv5lgCayrS9hRHQqeifmxAEIg3Enhe7AtE6ErBAOGJd7WdR7VVXIFNoL6hzRe8h2FviqmgwQacSOqY16rrGqQF_eRvQnaQg4KJ4"/>
+<img alt="User" class="w-6 h-6 rounded-full border-2 border-white bg-slate-200" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAAgKiUQ2U8LFTwgURx1YeT9Wp1jCs7I16bjQkHcPb62xGvMnJsP6T-WpNX9rJES5p0SN42l7-wggTNYOWVcD3dm7VxDdcCegqC2E8ZoPlj8ue2qXkVR2OHeziS3mO5gpTub_ZujwTjO2s4oauzAyAvRIYYdZBmcRcha0zCJyedPU59zA_fxCKtKIJM-J85UJuxlkCy6d3Hro-8kQn2kArI9VZrCoa0wgiBCmbLNinsvAp0Z28e7RX1EQxLL1Wc99yvCR5_CmXKKwU"/>
+<img alt="User" class="w-6 h-6 rounded-full border-2 border-white bg-slate-200" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCpfkItbZzs8lwkdGlfMmrbzYgdcPKlBHI7M_aC6lk7YoO7lttqvD5OTe3AlgBSt8SjsRV-WR5W__Sl3-K2tXlHiKMe5_vZuxiTgim9YvhLEJr9F0H3b4xuyvP_DWYUV3XDie7srX6JyT1M1Dc7Eye8TX6VLJxdF2fiJ-Jj6wl0S5kZRFoVEyJ17PcwFNmVBaKRQp8vqzZSnJeMjAwxOYbqgYBYgit__YiuyhCsUm1dHCZdH_vqZhpLmSmcz5BHHojATGy8i6WOuzg"/>
+<div class="w-6 h-6 rounded-full border-2 border-white bg-slate-100 flex items-center justify-center text-[8px] text-slate-500">+120</div>
+</div>
+</div>
+</section>
+</main>
+<!-- END: Meeting List Content -->
+<!-- BEGIN: Bottom Navigation -->
+<nav class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 flex justify-around items-center pt-2 pb-4 safe-area-bottom z-20" data-purpose="bottom-tabs">
+<!-- Home Tab -->
+<div class="flex flex-col items-center flex-1 cursor-pointer" data-purpose="tab-home" onclick="window.location.href='home_dashboard.html'">
+<span class="material-icons text-gray-400 text-2xl">home</span>
+<span class="text-[10px] text-gray-400 mt-1">首页</span>
+</div>
+<!-- Meeting List Tab (Active) -->
+<div class="flex flex-col items-center flex-1 cursor-pointer" data-purpose="tab-list">
+<span class="material-icons text-sapphire-blue text-2xl">list_alt</span>
+<span class="text-[10px] text-sapphire-blue font-medium mt-1">会议列表</span>
+</div>
+<!-- Me Tab -->
+<div class="flex flex-col items-center flex-1 cursor-pointer" data-purpose="tab-profile" onclick="window.location.href='login_wechat_phone.html'">
+<span class="material-icons text-gray-400 text-2xl">person</span>
+<span class="text-[10px] text-gray-400 mt-1">我的</span>
+</div>
+</nav>
+<!-- END: Bottom Navigation -->
+</body></html>

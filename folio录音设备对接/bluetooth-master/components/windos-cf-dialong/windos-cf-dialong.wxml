@@ -1,0 +1,6 @@
+ 
+
+<t-dialog visible="{{visible}}" title="{{info.title}}" t-class-cancel="t-class-cancel" content="{{info.msg}}" >
+  <t-button size="large" slot="confirm-btn" t-class="external-config-class" bind:tap="onAffirm" >确定</t-button>
+  <t-button size="large" slot="cancel-btn" t-class="external-cancel-class" bind:tap="onCancel" >取消</t-button>
+</t-dialog>

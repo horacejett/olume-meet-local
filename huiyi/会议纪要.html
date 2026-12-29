@@ -1,0 +1,1875 @@
+<!DOCTYPE html>
+<html class="" lang="zh-CN">
+
+<head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <title>会议纪要 - 智能会议助手</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;500;600;700&amp;family=Noto+Sans+SC:wght@300;400;500;700&amp;display=swap"
+        rel="stylesheet" />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+        rel="stylesheet" />
+    <script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#4F46E5",
+                        "slate-800": "#1e293b",
+                        "slate-600": "#475569",
+                        "background-light": "#F5F3FF",
+                    },
+                    fontFamily: {
+                        "display": ["Arimo", "Noto Sans SC", "sans-serif"]
+                    },
+                    borderRadius: {
+                        "DEFAULT": "0.5rem",
+                        "lg": "1rem",
+                        "xl": "1.5rem",
+                        "full": "9999px"
+                    },
+                },
+            },
+        }
+    </script>
+    <style type="text/tailwindcss">
+        @layer base {
+            body {
+                font-family: Arimo, "Noto Sans SC", sans-serif;
+                -webkit-font-smoothing: antialiased;
+                -moz-osx-font-smoothing: grayscale;
+                color: #475569; /* slate-600 */
+                background: linear-gradient(135deg, #E8EDFF 0%, #DFF1FF 50%, #E2FAF2 100%);
+                background-attachment: fixed;
+            }
+            .dark body {
+                color: #CBD5E1; /* slate-300 */
+                background: linear-gradient(135deg, #0B1020 0%, #0B1220 45%, #020617 100%);
+                background-attachment: fixed;
+            }
+        }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.22);
+            backdrop-filter: blur(34px);
+            -webkit-backdrop-filter: blur(34px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            box-shadow: 0 10px 32px rgba(31, 38, 135, 0.06);
+        }
+        .dark .glass-panel {
+            background: rgba(15, 23, 42, 0.28);
+            border-color: rgba(255, 255, 255, 0.08);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+        }
+
+        .glass-button {
+            background: rgba(255, 255, 255, 0.60);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.50);
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+            transition: background-color 300ms ease, border-color 300ms ease, box-shadow 300ms ease, transform 150ms ease;
+        }
+        .glass-button:hover {
+            background: rgba(255, 255, 255, 0.80);
+        }
+        .dark .glass-button {
+            background: rgba(15, 23, 42, 0.55);
+            border-color: rgba(255, 255, 255, 0.10);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+        }
+        .dark .glass-button:hover {
+            background: rgba(15, 23, 42, 0.75);
+        }
+
+        .glass-card-inner {
+            background: rgba(255, 255, 255, 0.11);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 0.75rem;
+            padding: 1rem;
+        }
+        .dark .glass-card-inner {
+            background: rgba(2, 6, 23, 0.28);
+            border-color: rgba(255, 255, 255, 0.08);
+        }
+
+        .glass-card {
+            background: rgba(255, 255, 255, 0.16);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .dark .glass-card {
+            background: rgba(15, 23, 42, 0.26);
+            border-color: rgba(255, 255, 255, 0.08);
+        }
+
+        .glass-input {
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+        }
+        .dark .glass-input {
+            background: rgba(2, 6, 23, 0.26);
+            border-color: rgba(255, 255, 255, 0.08);
+            color: #E2E8F0;
+        }
+
+        .dark .text-slate-900,
+        .dark .text-slate-800,
+        .dark .text-slate-700 {
+            color: #E2E8F0 !important;
+        }
+        .dark .text-slate-600,
+        .dark .text-slate-500 {
+            color: #CBD5E1 !important;
+        }
+        .dark .text-slate-400 {
+            color: #94A3B8 !important;
+        }
+        .dark .text-slate-300 {
+            color: #CBD5E1 !important;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: rgba(79, 70, 229, 0.20);
+            border-radius: 9999px;
+            transition: background-color 200ms ease;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: rgba(79, 70, 229, 0.30);
+        }
+        .dark .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: rgba(79, 70, 229, 0.35);
+        }
+        .dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: rgba(79, 70, 229, 0.45);
+        }
+        
+        /* ── 动效与质感 ── */
+        .bg-orb {
+            position: fixed;
+            border-radius: 50%;
+            filter: blur(60px);
+            z-index: -1;
+            opacity: 0.6;
+            animation: orb-drift 12s ease-in-out infinite alternate;
+        }
+        @keyframes orb-drift {
+            0%   { transform: translate(0, 0) scale(1); }
+            33%  { transform: translate(30px, -20px) scale(1.08); }
+            66%  { transform: translate(-20px, 30px) scale(0.95); }
+            100% { transform: translate(15px, 15px) scale(1.04); }
+        }
+        .btn-shimmer {
+            position: relative;
+            overflow: hidden;
+        }
+        .btn-shimmer::after {
+            content: '';
+            position: absolute;
+            top: 0; left: -80%;
+            width: 60%; height: 100%;
+            background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.35) 50%, transparent 100%);
+            transform: skewX(-15deg);
+            animation: shimmer-sweep 3s ease-in-out infinite 1s;
+        }
+        @keyframes shimmer-sweep {
+            0%   { left: -80%; opacity: 0; }
+            10%  { opacity: 1; }
+            40%  { left: 130%; opacity: 1; }
+            41%, 100% { left: 130%; opacity: 0; }
+        }
+        .header-glow {
+            position: relative;
+            z-index: 10;
+        }
+        .header-glow::before {
+            content: '';
+            position: absolute;
+            inset: -20px -40px;
+            /* 使用更清爽温柔的莫兰迪蓝紫色系 */
+            background: radial-gradient(ellipse at center, 
+                rgba(167, 139, 250, 0.08) 0%, 
+                rgba(129, 140, 248, 0.05) 50%, 
+                transparent 100%);
+            border-radius: 50%;
+            filter: blur(24px);
+            /* 恢复为 4s 的呼吸频率 */
+            animation: glow-breathe 4s ease-in-out infinite alternate;
+            pointer-events: none;
+            z-index: -1;
+        }
+        @keyframes glow-breathe {
+            0% { opacity: 0.3; transform: scale(0.98); }
+            100% { opacity: 0.9; transform: scale(1.05); }
+        }
+        /* 毛玻璃下拉菜单伪类补充 (用于将来的 dropdown) */
+        .glass-dropdown {
+            background: rgba(255, 255, 255, 0.6) !important;
+            backdrop-filter: blur(24px) !important;
+            -webkit-backdrop-filter: blur(24px) !important;
+            border: 1px solid rgba(255, 255, 255, 0.8) !important;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.05) !important;
+        }
+    </style>
+</head>
+
+<body class="min-h-screen">
+    <div class="bg-orb w-[480px] h-[480px] bg-violet-300 top-[-120px] right-[-120px]" style="opacity:0.55"></div>
+    <div class="bg-orb w-[560px] h-[560px] bg-cyan-200 bottom-[-150px] left-[-150px]" style="opacity:0.5"></div>
+    <div class="relative flex min-h-screen w-full flex-col">
+        <header class="flex items-center justify-between px-8 h-16 glass-panel sticky top-0 z-50 border-b-0 relative">
+            <div class="flex items-center gap-3">
+                <div class="size-8 bg-primary rounded-lg flex items-center justify-center shadow-lg shadow-primary/20">
+                    <span class="material-symbols-outlined text-white text-xl">blur_on</span>
+                </div>
+                <h2 class="text-slate-800 text-lg font-bold tracking-tight">智能会议助手</h2>
+            </div>
+            <nav class="hidden md:flex items-center gap-8 absolute left-1/2 -translate-x-1/2">
+                <a class="text-slate-600 text-sm font-medium hover:text-primary transition-colors"
+                    href="./首页.html">首页</a>
+                <a class="text-primary text-sm font-semibold relative after:content-[''] after:absolute after:-bottom-2 after:left-0 after:w-full after:h-0.5 after:bg-primary after:rounded-full"
+                    href="./会议列表.html">会议列表</a>
+            </nav>
+            <div class="flex items-center gap-5">
+                <div class="relative group">
+                    <button class="glass-button size-9 rounded-full flex items-center justify-center">
+                        <span class="material-symbols-outlined text-[20px] text-slate-600">settings</span>
+                    </button>
+                    <div class="absolute right-0 top-full mt-2 w-44 py-2 rounded-xl glass-dropdown opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50">
+                        <button id="openVoiceprintEntry" type="button"
+                            class="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:text-primary hover:bg-white/40 transition-colors text-left">
+                            <span class="material-symbols-outlined text-base">record_voice_over</span>
+                            声纹管理
+                        </button>
+                        <a id="openChannelConfigEntry" href="./会议纪要.html?openChannelConfig=1"
+                            class="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:text-primary hover:bg-white/40 transition-colors text-left">
+                            <span class="material-symbols-outlined text-base">hub</span>
+                            渠道管理
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </header>
+        <main class="flex-1 max-w-7xl mx-auto w-full px-6 py-4 pb-32">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 mb-4">
+                <div class="space-y-3">
+                    <div class="inline-flex items-center gap-2 px-3 py-1 glass-button rounded-full">
+                        <span class="material-symbols-outlined text-primary text-sm">verified_user</span>
+                        <span class="text-[10px] font-bold text-primary tracking-wider uppercase">国产化安全离线处理模式</span>
+                    </div>
+                    <h1 class="header-glow text-slate-800 text-3xl font-bold tracking-tight">会议纪要详情</h1>
+                    <div class="flex items-center gap-6 text-slate-500 text-sm">
+                        <span class="flex items-center gap-2"><span
+                                class="material-symbols-outlined text-base">calendar_today</span> 2023年10月24日</span>
+                        <span class="flex items-center gap-2"><span
+                                class="material-symbols-outlined text-base">location_on</span> 办公大楼 402 会议室</span>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3">
+                    <button id="exportBtn"
+                        class="btn-shimmer bg-primary hover:bg-primary/90 text-white h-11 px-6 rounded-lg text-sm font-semibold flex items-center gap-2 shadow-lg shadow-primary/20 transition-all">
+                        <span class="material-symbols-outlined text-lg">download</span> 导出
+                    </button>
+                </div>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- First: AI Summary (now col-span-5) -->
+                <div
+                    class="lg:col-span-5 -mt-1 flex flex-col gap-3 min-h-[600px] h-[calc(100vh-160px)] lg:h-[calc(100vh-160px)] overflow-y-auto custom-scrollbar lg:pr-2 pb-36">
+                    <div class="flex items-center justify-between px-2">
+                        <h3 class="text-slate-800 text-base font-bold flex items-center gap-2">
+                            <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                            AI 智能总结
+                        </h3>
+                        <div class="flex items-center gap-2">
+                            <div
+                                class="glass-button h-8 rounded-md pl-2.5 pr-1.5 border border-white/60 flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-primary text-sm">article</span>
+                                <select id="summaryTemplateSelect"
+                                    class="bg-transparent border-0 p-0 pr-6 text-[10px] font-extrabold text-slate-600 focus:ring-0 focus:outline-none cursor-pointer">
+                                    <option value="standard" selected>标准会议纪要</option>
+                                    <option value="review">项目复盘模版</option>
+                                    <option value="report">政企汇报模版</option>
+                                </select>
+                            </div>
+                            <button
+                                class="glass-button px-3 py-1 rounded-md text-xs font-bold text-primary flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-base">content_copy</span>
+                                复制全文
+                            </button>
+                        </div>
+                    </div>
+
+	                    <!-- 全程/重点 切换 -->
+	                    <div class="-mt-1 px-2 flex items-center justify-between gap-3">
+	                        <div class="flex items-center gap-2 glass-button rounded-full p-1 border border-white/60">
+	                            <button id="summaryTabAll"
+	                                class="px-3 py-1.5 rounded-full text-xs font-extrabold bg-primary text-white shadow shadow-primary/20">
+	                                全程总结
+                            </button>
+                            <button id="summaryTabFocus"
+                                class="px-3 py-1.5 rounded-full text-xs font-extrabold text-slate-500 hover:text-primary transition-colors">
+                                重点总结
+                            </button>
+                            <button id="summaryTabTranscript"
+	                                class="px-3 py-1.5 rounded-full text-xs font-extrabold text-slate-500 hover:text-primary transition-colors">
+	                                全程转录
+	                            </button>
+	                        </div>
+	                        <div id="focusMeta" class="text-[11px] text-slate-400 font-medium truncate"></div>
+	                    </div>
+
+                    <!-- 全程总结（原有内容） -->
+                    <div id="summaryAll" class="space-y-4">
+                        <div class="glass-panel rounded-xl p-5 space-y-4">
+                            <section>
+                                <span
+                                    class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-3">会议主题</span>
+                                <p class="text-slate-800 text-lg font-bold leading-tight">智慧政务系统国产化适配方案与内网安全架构评审</p>
+                            </section>
+                            <div class="h-px bg-gradient-to-r from-transparent via-slate-300/30 to-transparent"></div>
+                            <section>
+                                <span
+                                    class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-4">核心决策</span>
+                                <div class="space-y-4">
+                                    <div class="flex gap-4">
+                                        <span
+                                            class="material-symbols-outlined text-primary text-xl mt-0.5">check_circle</span>
+                                        <p class="text-sm leading-relaxed text-slate-600">确立以<span
+                                                class="text-slate-800 font-bold">"鲲鹏+昇腾"</span>为主导的离线AI算力底座架构。</p>
+                                    </div>
+                                    <div class="flex gap-4">
+                                        <span
+                                            class="material-symbols-outlined text-primary text-xl mt-0.5">check_circle</span>
+                                        <p class="text-sm leading-relaxed text-slate-600">通过<span
+                                                class="text-slate-800 font-bold">"数据不出内网"</span>的安全基准要求，物理隔离敏感操作。</p>
+                                    </div>
+                                </div>
+                            </section>
+                            <div class="h-px bg-gradient-to-r from-transparent via-slate-300/30 to-transparent"></div>
+                            <section>
+                                <div class="flex items-center justify-between gap-3 mb-4">
+                                    <span
+                                        class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">待办事项</span>
+                                    <button id="pushTodoBtn"
+                                        class="glass-button h-8 px-3 rounded-lg text-slate-600 text-[11px] font-bold flex items-center gap-1.5">
+                                        <span class="material-symbols-outlined text-base">task</span> 转为企业微信待办
+                                    </button>
+                                </div>
+                                <div class="space-y-3">
+                                    <div class="glass-card-inner flex items-center gap-4">
+                                        <span
+                                            class="material-symbols-outlined text-slate-400">check_box_outline_blank</span>
+                                        <div>
+                                            <p class="text-sm font-bold text-slate-800">制定数据脱敏技术方案</p>
+                                            <p class="text-[11px] text-slate-500">负责人: 梁总 · 截止下周二</p>
+                                        </div>
+                                    </div>
+                                    <div class="glass-card-inner flex items-center gap-4">
+                                        <span
+                                            class="material-symbols-outlined text-slate-400">check_box_outline_blank</span>
+                                        <div>
+                                            <p class="text-sm font-bold text-slate-800">完成核心组件性能压力测试</p>
+                                            <p class="text-[11px] text-slate-500">负责人: 陈工 · 截止下周五</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+                            <div class="pt-2 flex flex-wrap gap-2">
+                                <span
+                                    class="px-2 py-1 rounded-md bg-white/40 border border-white/60 text-[10px] font-bold text-slate-500">#国产化适配</span>
+                                <span
+                                    class="px-2 py-1 rounded-md bg-white/40 border border-white/60 text-[10px] font-bold text-slate-500">#内网安全</span>
+                                <span
+                                    class="px-2 py-1 rounded-md bg-white/40 border border-white/60 text-[10px] font-bold text-slate-500">#AI评审</span>
+                            </div>
+                        </div>
+                        <div class="glass-panel bg-primary/5 rounded-xl p-5 flex items-start gap-4 border-primary/10">
+                            <span class="material-symbols-outlined text-primary text-2xl">shield_person</span>
+                            <div class="text-[12px] leading-relaxed">
+                                <span class="font-bold text-slate-800 block mb-1">数据主权保障</span>
+                                所有的音频转录与摘要提取均在本地计算单元完成，完全物理隔离外部网络通讯。
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 重点总结（基于重点段） -->
+                    <div id="summaryFocus" class="hidden space-y-4">
+                        <div class="glass-panel rounded-xl p-5 space-y-4">
+                            <section class="flex items-start justify-between gap-4">
+                                <div>
+                                    <span
+                                        class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">重点范围</span>
+                                    <p class="text-slate-800 text-base font-bold leading-tight">
+                                        仅汇总被标记为"重点段"的内容
+                                    </p>
+                                    <p class="text-[12px] text-slate-500 mt-1">
+                                        若未标记重点段，将无法生成重点总结。
+                                    </p>
+                                </div>
+                                <div
+                                    class="bg-rose-500/10 text-rose-600 border border-rose-200/60 px-3 py-1.5 rounded-full text-[10px] font-extrabold tracking-widest whitespace-nowrap">
+                                    FOCUS MODE
+                                </div>
+                            </section>
+                            <div class="h-px bg-gradient-to-r from-transparent via-slate-300/30 to-transparent"></div>
+                            <section>
+                                <span
+                                    class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-3">重点段列表</span>
+                                <div id="focusSegmentList" class="space-y-2"></div>
+                                <div id="focusEmptyState"
+                                    class="hidden mt-3 bg-white/40 border border-white/60 rounded-xl p-4">
+                                    <div class="flex items-start gap-3">
+                                        <span class="material-symbols-outlined text-rose-600 text-xl">flag</span>
+                                        <div class="text-[12px] text-slate-600 leading-relaxed">
+                                            <div class="font-extrabold text-slate-800 mb-1">当前会议未标记重点段</div>
+                                            建议在实时录音详情页点击「开始重点」，在关键讨论结束时点击「结束重点」，再回到此页查看重点总结。
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+                        </div>
+
+                        <div class="glass-panel rounded-xl p-5 space-y-4">
+                            <section>
+                                <span
+                                    class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-3">重点结论</span>
+                                <div class="space-y-3" id="focusConclusions">
+                                    <div class="flex gap-4">
+                                        <span class="material-symbols-outlined text-primary text-xl mt-0.5">stars</span>
+                                        <p class="text-sm leading-relaxed text-slate-600">
+                                            （占位）从重点段中提取最关键的共识与方向，后续接入真实摘要后替换此处内容。
+                                        </p>
+                                    </div>
+                                </div>
+                            </section>
+                            <div class="h-px bg-gradient-to-r from-transparent via-slate-300/30 to-transparent"></div>
+                            <section>
+                                <span
+                                    class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-4">重点决策</span>
+                                <div class="space-y-3" id="focusDecisions">
+                                    <div class="glass-card-inner flex items-start gap-4">
+                                        <span class="material-symbols-outlined text-slate-400 mt-0.5">task_alt</span>
+                                        <div>
+                                            <p class="text-sm font-bold text-slate-800">（占位）决策点 1</p>
+                                            <p class="text-[11px] text-slate-500">来源：重点段内出现的明确决定/结论</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+                            <div class="h-px bg-gradient-to-r from-transparent via-slate-300/30 to-transparent"></div>
+                            <section>
+                                <span
+                                    class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-4">重点待办</span>
+                                <div class="space-y-3" id="focusTodos">
+                                    <div class="glass-card-inner flex items-start gap-4">
+                                        <span class="material-symbols-outlined text-slate-400 mt-0.5">assignment</span>
+                                        <div>
+                                            <p class="text-sm font-bold text-slate-800">（占位）待办事项 1</p>
+                                            <p class="text-[11px] text-slate-500">负责人/截止时间可由识别规则或人工补充</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+                        </div>
+                    </div>
+
+                    <!-- 全程转录（并列第三个 tab） -->
+                    <div id="summaryTranscript" class="hidden">
+                        <div class="glass-panel rounded-xl overflow-hidden flex flex-col">
+                            <div class="flex items-center justify-between px-4 py-3 border-b border-white/30">
+                                <h4 class="text-slate-800 text-sm font-bold flex items-center gap-2">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                                    全程转录
+                                </h4>
+                                <div class="flex gap-2">
+                                    <button class="glass-button size-8 rounded-lg flex items-center justify-center"><span
+                                            class="material-symbols-outlined text-lg text-slate-500">search</span></button>
+                                    <button class="glass-button size-8 rounded-lg flex items-center justify-center"><span
+                                            class="material-symbols-outlined text-lg text-slate-500">more_horiz</span></button>
+                                </div>
+                            </div>
+                            <div class="overflow-y-auto custom-scrollbar p-5 space-y-6 max-h-[calc(100vh-320px)]">
+                                <div class="flex gap-6 group">
+                                    <div class="w-12 text-right shrink-0 pt-1">
+                                        <span class="text-[11px] font-bold text-slate-400 tabular-nums">00:01</span>
+                                    </div>
+                                    <div class="flex-1 space-y-2">
+                                        <div class="flex items-center gap-2">
+                                            <span
+                                                class="text-xs font-bold text-primary px-2 py-0.5 bg-primary/5 rounded-md">发言人
+                                                A</span>
+                                            <span class="text-[10px] text-slate-400">主持人</span>
+                                        </div>
+                                        <div
+                                            class="text-slate-600 text-[15px] leading-relaxed bg-white/30 p-4 rounded-xl border border-white/20 group-hover:bg-white/50 transition-colors">
+                                            各位好，今天我们主要讨论智慧政务系统的国产化适配方案。这个项目对我们未来的数字化转型至关重要，特别是要符合国家对数据安全的核心要求。
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="flex gap-6 group">
+                                    <div class="w-12 text-right shrink-0 pt-1">
+                                        <span class="text-[11px] font-bold text-slate-400 tabular-nums">00:05</span>
+                                    </div>
+                                    <div class="flex-1 space-y-2">
+                                        <div class="flex items-center gap-2">
+                                            <span
+                                                class="text-xs font-bold text-primary px-2 py-0.5 bg-primary/5 rounded-md">发言人
+                                                B</span>
+                                            <span class="text-[10px] text-slate-400">技术部</span>
+                                        </div>
+                                        <div
+                                            class="text-slate-600 text-[15px] leading-relaxed bg-white/30 p-4 rounded-xl border border-white/20 group-hover:bg-white/50 transition-colors">
+                                            目前离线AI处理模块已经通过了初步的安全合规性测试。我们已经成功在龙芯和鲲鹏服务器上完成了初步部署，性能表现稳定。下一步我们将重点放在大语言模型的本地化微调上。
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="flex gap-6 group">
+                                    <div class="w-12 text-right shrink-0 pt-1">
+                                        <span class="text-[11px] font-bold text-slate-400 tabular-nums">00:12</span>
+                                    </div>
+                                    <div class="flex-1 space-y-2">
+                                        <div class="flex items-center gap-2">
+                                            <span
+                                                class="text-xs font-bold text-primary px-2 py-0.5 bg-primary/5 rounded-md">发言人
+                                                A</span>
+                                            <span class="text-[10px] text-slate-400">主持人</span>
+                                        </div>
+                                        <div
+                                            class="text-slate-600 text-[15px] leading-relaxed bg-white/30 p-4 rounded-xl border border-white/20 group-hover:bg-white/50 transition-colors">
+                                            很好，那我们需要针对国有企业的数据安全需求，进一步优化加密流程。特别是离线识别的准确率，我们需要在不联网的情况下保证 95% 以上的识别精度。
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="flex gap-6 group">
+                                    <div class="w-12 text-right shrink-0 pt-1">
+                                        <span class="text-[11px] font-bold text-slate-400 tabular-nums">00:18</span>
+                                    </div>
+                                    <div class="flex-1 space-y-2">
+                                        <div class="flex items-center gap-2">
+                                            <span
+                                                class="text-xs font-bold text-primary px-2 py-0.5 bg-primary/5 rounded-md">发言人
+                                                C</span>
+                                            <span class="text-[10px] text-slate-400">产品经理</span>
+                                        </div>
+                                        <div
+                                            class="text-slate-600 text-[15px] leading-relaxed bg-white/30 p-4 rounded-xl border border-white/20 group-hover:bg-white/50 transition-colors">
+                                            关于用户界面，我建议针对政务场景做一些"雅致"的优化。不仅仅是功能，我们希望带给用户一种稳重、专业的视觉体验。我建议在下周完成所有核心组件的脱敏处理测试。
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="flex gap-6 group">
+                                    <div class="w-12 text-right shrink-0 pt-1">
+                                        <span class="text-[11px] font-bold text-slate-400 tabular-nums">00:23</span>
+                                    </div>
+                                    <div class="flex-1 space-y-2">
+                                        <div class="flex items-center gap-2">
+                                            <span
+                                                class="text-xs font-bold text-primary px-2 py-0.5 bg-primary/5 rounded-md">发言人
+                                                B</span>
+                                            <span class="text-[10px] text-slate-400">技术部</span>
+                                        </div>
+                                        <div
+                                            class="text-slate-600 text-[15px] leading-relaxed bg-white/30 p-4 rounded-xl border border-white/20 group-hover:bg-white/50 transition-colors">
+                                            明白，关于内网安全，我们已经与网络组拉通过了，会采用物理隔离的专属网段，保障数据不出域。至于脱敏组件，我们会基于最新的 NLP 引擎做迭代，精度可以保障。
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="flex gap-6 group">
+                                    <div class="w-12 text-right shrink-0 pt-1">
+                                        <span class="text-[11px] font-bold text-indigo-500 tabular-nums">00:27</span>
+                                    </div>
+                                    <div class="flex-1 space-y-2">
+                                        <div class="flex items-center gap-2">
+                                            <span
+                                                class="text-xs font-bold text-primary px-2 py-0.5 bg-primary/5 rounded-md">发言人
+                                                A</span>
+                                            <span class="text-[10px] text-slate-400">主持人</span>
+                                        </div>
+                                        <div
+                                            class="text-slate-600 text-[15px] leading-relaxed bg-white/30 p-4 rounded-xl border border-indigo-200/50 bg-indigo-50/30 group-hover:bg-indigo-50/50 transition-colors">
+                                            太好了，这就是我们要的合规标准。另外，麻烦会后把详细的压力测试报告发给各位过目。今天先把这些核心点落实，大家还有什么补充的吗？
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Second: Meeting Q&A (now col-span-7) -->
+                <div
+                    class="lg:col-span-7 flex flex-col gap-4 min-h-[520px] h-[calc(100vh-240px)] lg:h-[calc(100vh-240px)] pb-36">
+                    <div class="flex items-center justify-between px-2">
+                        <h3 class="text-slate-800 text-base font-bold flex items-center gap-2">
+                            <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                            会议问答
+                        </h3>
+                        <span
+                            class="text-[10px] font-bold text-slate-400 bg-white/40 border border-white/60 px-2 py-0.5 rounded">基于当前会议内容</span>
+                    </div>
+                    <div class="glass-panel mt-10 flex-1 rounded-xl overflow-hidden flex flex-col">
+                        <div id="qaMessages" class="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-3">
+                            <div class="flex justify-start">
+                                <div class="max-w-[90%] bg-white/45 border border-white/70 rounded-2xl rounded-tl-md px-4 py-3">
+                                    <p class="text-[12px] font-bold text-primary mb-1">会议助手</p>
+                                    <p class="text-sm leading-relaxed text-slate-600">
+                                        可以直接问我：这次会议的核心决策、待办事项、负责人与截止时间等。
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="border-t border-white/40 p-3">
+                            <form id="qaForm" class="flex items-end gap-2">
+                                <textarea id="qaInput" rows="2" placeholder="输入你的问题，例如：本次会议有哪些待办事项？"
+                                    class="glass-input flex-1 resize-none rounded-xl border-white/60 text-sm text-slate-700 placeholder:text-slate-400 focus:ring-primary/40"></textarea>
+                                <button id="qaSendBtn" type="submit"
+                                    class="h-10 px-4 rounded-xl bg-primary text-white text-sm font-semibold hover:bg-primary/90 transition-colors">
+                                    发送
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+        <div class="fixed bottom-0 left-0 right-0 p-6 z-50 pointer-events-none">
+            <div class="max-w-4xl mx-auto pointer-events-auto">
+                <div class="glass-panel rounded-2xl px-8 py-4 flex items-center gap-8 shadow-2xl border-white/50">
+                    <div class="flex items-center gap-4 shrink-0">
+                        <button class="text-slate-500 hover:text-primary transition-colors">
+                            <span class="material-symbols-outlined text-2xl">replay_10</span>
+                        </button>
+                        <button
+                            class="btn-shimmer size-12 rounded-full bg-primary text-white flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-lg shadow-primary/30">
+                            <span class="material-symbols-outlined text-3xl fill-1">play_arrow</span>
+                        </button>
+                        <button class="text-slate-500 hover:text-primary transition-colors">
+                            <span class="material-symbols-outlined text-2xl">forward_10</span>
+                        </button>
+                    </div>
+                    <div class="flex-1 flex flex-col gap-1.5">
+                        <div
+                            class="flex justify-between items-center text-[10px] font-bold text-slate-400 tabular-nums">
+                            <span>04:12</span>
+                            <span class="text-slate-800">正在播放：智慧政务系统方案评审</span>
+                            <span>75:00</span>
+                        </div>
+                        <div class="relative h-2 w-full bg-slate-200/50 rounded-full overflow-hidden">
+                            <div
+                                class="absolute top-0 left-0 h-full w-[15%] bg-primary rounded-full shadow-[0_0_8px_rgba(79,70,229,0.5)]">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-6 shrink-0">
+                        <div class="flex items-center gap-2">
+                            <span class="material-symbols-outlined text-slate-400 text-xl">volume_up</span>
+                            <div class="w-16 h-1 bg-slate-200/50 rounded-full">
+                                <div class="h-full w-[70%] bg-slate-500 rounded-full"></div>
+                            </div>
+                        </div>
+                        <div class="h-8 w-px bg-slate-300/30"></div>
+                        <div
+                            class="flex items-center gap-1 glass-button px-2 py-1 rounded-lg text-[10px] font-bold text-slate-600 cursor-pointer hover:bg-white/50 relative group">
+                            <span>1.0x</span>
+                            <span class="material-symbols-outlined text-sm">expand_more</span>
+                            <!-- 悬浮毛玻璃下拉菜单演示 -->
+                            <div
+                                class="absolute bottom-full right-0 mb-2 w-20 py-2 rounded-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 glass-dropdown origin-bottom transform group-hover:translate-y-0 translate-y-2">
+                                <div
+                                    class="px-3 py-1.5 hover:bg-white/60 hover:text-primary transition-colors cursor-pointer text-center">
+                                    2.0x</div>
+                                <div
+                                    class="px-3 py-1.5 hover:bg-white/60 hover:text-primary transition-colors cursor-pointer text-center">
+                                    1.5x</div>
+                                <div
+                                    class="px-3 py-1.5 hover:bg-white/60 hover:text-primary transition-colors cursor-pointer text-center text-primary bg-primary/5">
+                                    1.0x</div>
+                                <div
+                                    class="px-3 py-1.5 hover:bg-white/60 hover:text-primary transition-colors cursor-pointer text-center">
+                                    0.5x</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="exportModal" class="fixed inset-0 z-[70] hidden">
+        <div id="exportModalMask" class="absolute inset-0 bg-slate-900/35 backdrop-blur-sm"></div>
+        <div class="relative h-full w-full flex items-center justify-center p-4">
+            <div class="glass-panel w-full max-w-4xl rounded-2xl p-6 md:p-7 border-white/60">
+                <div class="flex items-center justify-between gap-3 mb-5">
+                    <div>
+                        <h3 class="text-slate-800 text-xl font-bold">导出纪要</h3>
+                        <p class="text-[12px] text-slate-500 mt-1">请选择导出形式</p>
+                    </div>
+                    <button id="closeExportModalBtn"
+                        class="glass-button size-9 rounded-lg flex items-center justify-center text-slate-500 hover:text-primary transition-colors">
+                        <span class="material-symbols-outlined text-lg">close</span>
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <button
+                        class="glass-button rounded-xl p-4 text-left hover:scale-[1.01] transition-all border border-white/60">
+                        <div class="text-sm font-bold text-slate-800">全程撰写</div>
+                        <div class="text-[11px] text-slate-500 mt-1">完整会议文本</div>
+                    </button>
+                    <button
+                        class="glass-button rounded-xl p-4 text-left hover:scale-[1.01] transition-all border border-white/60">
+                        <div class="text-sm font-bold text-slate-800">Word</div>
+                        <div class="text-[11px] text-slate-500 mt-1">文档格式导出</div>
+                    </button>
+                    <button
+                        class="glass-button rounded-xl p-4 text-left hover:scale-[1.01] transition-all border border-white/60">
+                        <div class="text-sm font-bold text-slate-800">摘要&图</div>
+                        <div class="text-[11px] text-slate-500 mt-1">摘要和图示</div>
+                    </button>
+                    <button
+                        class="glass-button rounded-xl p-4 text-left hover:scale-[1.01] transition-all border border-white/60">
+                        <div class="text-sm font-bold text-slate-800">文混排&脑图</div>
+                        <div class="text-[11px] text-slate-500 mt-1">图文混合结构</div>
+                    </button>
+                </div>
+
+                <div class="flex justify-end mt-6">
+                    <button id="cancelExportBtn"
+                        class="glass-button h-10 px-5 rounded-lg text-slate-600 text-sm font-medium">取消</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="todoPushModal" class="fixed inset-0 z-[72] hidden">
+        <div id="todoPushModalMask" class="absolute inset-0 bg-slate-900/35 backdrop-blur-sm"></div>
+        <div class="relative h-full w-full flex items-center justify-center p-4">
+            <div class="glass-panel w-full max-w-5xl rounded-2xl p-6 md:p-7 border-white/60 max-h-[calc(100vh-48px)] overflow-y-auto custom-scrollbar">
+                <div class="flex items-start justify-between gap-4 mb-5">
+                    <div>
+                        <div class="flex items-center gap-2 mb-2">
+                            <span class="material-symbols-outlined text-primary text-xl">outbox</span>
+                            <h3 class="text-slate-800 text-xl font-bold">转为企业微信待办</h3>
+                        </div>
+                        <p class="text-[12px] leading-relaxed text-slate-500 max-w-2xl">
+                            简化实现：系统不内建待办管理模块，仅将会议纪要中识别出的待办事项整理后，通过 API 推送到企业微信。
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-3 shrink-0">
+                        <div id="todoSelectedMeta"
+                            class="text-[11px] font-bold text-primary bg-primary/8 border border-primary/15 px-3 py-1.5 rounded-full">
+                            已选 0 / 2
+                        </div>
+                        <button id="closeTodoPushModalBtn"
+                            class="glass-button size-9 rounded-lg flex items-center justify-center text-slate-500 hover:text-primary transition-colors">
+                            <span class="material-symbols-outlined text-lg">close</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 xl:grid-cols-[1.15fr_0.85fr] gap-4">
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">待推送事项</span>
+                            <button id="todoSelectAllBtn"
+                                class="text-[11px] font-semibold text-primary hover:text-primary/80 transition-colors">
+                                全选
+                            </button>
+                        </div>
+
+                        <label
+                            class="todo-item glass-card rounded-xl p-4 flex items-start gap-3 cursor-pointer border border-white/20">
+                            <input type="checkbox" class="todo-checkbox mt-1 rounded border-white/50" checked />
+                            <div class="flex-1 min-w-0">
+                                <div class="flex items-center justify-between gap-3">
+                                    <p class="text-sm font-bold text-slate-800">制定数据脱敏技术方案</p>
+                                    <span
+                                        class="text-[10px] font-bold text-amber-600 bg-amber-500/10 border border-amber-200/60 px-2 py-1 rounded-full">待确认</span>
+                                </div>
+                                <p class="text-[12px] text-slate-500 mt-1">来源：AI 总结待办事项</p>
+                                <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <input class="todo-owner glass-input rounded-lg px-3 py-2 text-sm" value="梁总"
+                                        placeholder="负责人" />
+                                    <input class="todo-deadline glass-input rounded-lg px-3 py-2 text-sm"
+                                        value="下周二 18:00" placeholder="截止时间" />
+                                </div>
+                            </div>
+                        </label>
+
+                        <label
+                            class="todo-item glass-card rounded-xl p-4 flex items-start gap-3 cursor-pointer border border-white/20">
+                            <input type="checkbox" class="todo-checkbox mt-1 rounded border-white/50" checked />
+                            <div class="flex-1 min-w-0">
+                                <div class="flex items-center justify-between gap-3">
+                                    <p class="text-sm font-bold text-slate-800">完成核心组件性能压力测试</p>
+                                    <span
+                                        class="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 border border-emerald-200/60 px-2 py-1 rounded-full">信息完整</span>
+                                </div>
+                                <p class="text-[12px] text-slate-500 mt-1">来源：AI 总结待办事项</p>
+                                <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <input class="todo-owner glass-input rounded-lg px-3 py-2 text-sm" value="陈工"
+                                        placeholder="负责人" />
+                                    <input class="todo-deadline glass-input rounded-lg px-3 py-2 text-sm"
+                                        value="下周五 18:00" placeholder="截止时间" />
+                                </div>
+                            </div>
+                        </label>
+                    </div>
+
+                    <div class="space-y-3">
+                        <div class="rounded-xl border border-white/25 bg-white/10 p-4 space-y-4 backdrop-blur-xl">
+                            <div>
+                                <span
+                                    class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">推送配置</span>
+                                <div class="space-y-2">
+                                    <div
+                                        class="flex items-center justify-between rounded-lg bg-white/12 border border-white/20 px-3 py-2">
+                                        <span class="text-sm text-slate-600">目标系统</span>
+                                        <span class="text-sm font-bold text-slate-800">企业微信待办 API</span>
+                                    </div>
+                                    <div
+                                        class="flex items-center justify-between rounded-lg bg-white/12 border border-white/20 px-3 py-2">
+                                        <span class="text-sm text-slate-600">推送方式</span>
+                                        <span class="text-sm font-bold text-slate-800">逐条创建待办</span>
+                                    </div>
+                                    <div
+                                        class="flex items-center justify-between rounded-lg bg-white/12 border border-white/20 px-3 py-2">
+                                        <span class="text-sm text-slate-600">内部存储</span>
+                                        <span class="text-sm font-bold text-rose-600">不保留待办模块</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <span
+                                    class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">接口映射</span>
+                                <div class="space-y-2 text-[12px] text-slate-600 leading-relaxed">
+                                    <div class="rounded-lg bg-white/12 border border-white/20 px-3 py-2">
+                                        标题：待办事项标题
+                                    </div>
+                                    <div class="rounded-lg bg-white/12 border border-white/20 px-3 py-2">
+                                        负责人：会议纪要识别负责人
+                                    </div>
+                                    <div class="rounded-lg bg-white/12 border border-white/20 px-3 py-2">
+                                        描述：会议主题 + 纪要链接 + 来源片段
+                                    </div>
+                                </div>
+                            </div>
+
+                            <button id="todoPushConfirmBtn"
+                                class="w-full h-11 rounded-xl bg-primary text-white text-sm font-bold hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20">
+                                推送到企业微信
+                            </button>
+                        </div>
+
+                        <div id="todoPushResult"
+                            class="hidden rounded-xl border border-emerald-200/70 bg-emerald-500/10 px-4 py-3 text-[12px] leading-relaxed text-emerald-700">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="voiceprintModal" class="fixed inset-0 z-[73] hidden">
+        <div id="voiceprintModalMask" class="absolute inset-0 bg-slate-900/35 backdrop-blur-sm"></div>
+        <div class="relative h-full w-full flex items-center justify-center p-4">
+            <div class="glass-panel w-full max-w-5xl rounded-2xl p-6 md:p-7 border-white/60 max-h-[calc(100vh-48px)] overflow-y-auto custom-scrollbar">
+                <div class="flex items-start justify-between gap-4 mb-6">
+                    <div>
+                        <div class="flex items-center gap-2 mb-2">
+                            <span class="material-symbols-outlined text-primary text-xl">record_voice_over</span>
+                            <h3 class="text-slate-800 text-xl font-bold">声纹管理</h3>
+                        </div>
+                        <p class="text-[12px] leading-relaxed text-slate-500 max-w-2xl">
+                            自动识别并标记常用说话人，减少手动操作。你的说话人数据由你掌控，仅用于提升自动标注说话人的效果。
+                        </p>
+                    </div>
+                    <button id="closeVoiceprintModalBtn"
+                        class="glass-button size-9 rounded-lg flex items-center justify-center text-slate-500 hover:text-primary transition-colors shrink-0">
+                        <span class="material-symbols-outlined text-lg">close</span>
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-1 xl:grid-cols-[1.05fr_0.95fr] gap-4">
+                    <div class="space-y-4">
+                        <div class="glass-card rounded-xl p-5 space-y-4">
+                            <div class="flex items-start justify-between gap-4">
+                                <div>
+                                    <span class="text-slate-800 text-base font-bold block mb-1">自动标注说话人</span>
+                                    <p class="text-[12px] text-slate-500 leading-relaxed">
+                                        开启后，Plaud 将自动标记你之前标记过的说话人。
+                                    </p>
+                                </div>
+                                <button id="voiceAutoToggle"
+                                    class="relative inline-flex h-7 w-12 items-center rounded-full bg-primary shadow-inner shadow-primary/20 transition-colors">
+                                    <span id="voiceAutoKnob"
+                                        class="inline-block h-5 w-5 translate-x-6 rounded-full bg-white shadow transition-transform"></span>
+                                </button>
+                            </div>
+                            <div class="rounded-xl border border-white/20 bg-white/10 p-4">
+                                <div class="flex items-center gap-2 mb-2">
+                                    <span class="material-symbols-outlined text-primary text-base">privacy_tip</span>
+                                    <span class="text-sm font-bold text-slate-800">你的说话人数据由你掌控</span>
+                                </div>
+                                <p class="text-[12px] text-slate-500 leading-relaxed">
+                                    声音样本与说话人标签仅用于后续录音中的自动识别与标注，不用于内建社交关系或额外的人员管理模块。
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="glass-card rounded-xl p-5 space-y-4">
+                            <div class="flex items-start justify-between gap-4">
+                                <div>
+                                    <span class="text-slate-800 text-base font-bold block mb-1">同步说话人标签</span>
+                                    <p class="text-[12px] text-slate-500 leading-relaxed">
+                                        在网页端和移动端同步说话人标签，用于提升自动标注效果。
+                                    </p>
+                                </div>
+                                <button id="voiceSyncToggle"
+                                    class="relative inline-flex h-7 w-12 items-center rounded-full bg-primary shadow-inner shadow-primary/20 transition-colors">
+                                    <span id="voiceSyncKnob"
+                                        class="inline-block h-5 w-5 translate-x-6 rounded-full bg-white shadow transition-transform"></span>
+                                </button>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div class="rounded-xl border border-white/20 bg-white/10 px-4 py-3">
+                                    <div class="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">网页端</div>
+                                    <div class="text-sm font-bold text-slate-800">已连接</div>
+                                </div>
+                                <div class="rounded-xl border border-white/20 bg-white/10 px-4 py-3">
+                                    <div class="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">移动端</div>
+                                    <div class="text-sm font-bold text-slate-800">已同步 18 个标签</div>
+                                </div>
+                                <div class="rounded-xl border border-white/20 bg-white/10 px-4 py-3">
+                                    <div class="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">最近更新</div>
+                                    <div class="text-sm font-bold text-slate-800">今天 14:20</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="space-y-4">
+                        <div class="glass-card rounded-xl p-5 space-y-4">
+                            <div class="flex items-center justify-between gap-3">
+                                <div>
+                                    <span class="text-slate-800 text-base font-bold block mb-1">我的声音</span>
+                                    <p class="text-[12px] text-slate-500">添加声音样本，用于优先识别你本人发言。</p>
+                                </div>
+                                <button
+                                    class="h-9 px-3 rounded-lg bg-primary text-white text-[12px] font-bold hover:bg-primary/90 transition-colors">
+                                    添加声音样本
+                                </button>
+                            </div>
+                            <div class="rounded-xl border border-dashed border-primary/25 bg-white/10 p-4">
+                                <div class="flex items-center gap-3">
+                                    <div class="size-11 rounded-xl bg-primary/10 flex items-center justify-center">
+                                        <span class="material-symbols-outlined text-primary">mic</span>
+                                    </div>
+                                    <div>
+                                        <div class="text-sm font-bold text-slate-800">管理员 / 已录入 2 份样本</div>
+                                        <div class="text-[12px] text-slate-500">最近一次样本更新：2026-03-08 13:42</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div id="channelConfigModal" class="fixed inset-0 z-[74] hidden">
+        <div id="channelConfigModalMask" class="absolute inset-0 bg-slate-900/35 backdrop-blur-sm"></div>
+        <div class="relative h-full w-full flex items-center justify-center p-4">
+            <div class="glass-panel w-full max-w-4xl rounded-2xl p-6 md:p-7 border-white/60 max-h-[calc(100vh-48px)] overflow-y-auto custom-scrollbar">
+                <div class="flex items-start justify-between gap-4 mb-5">
+                    <div>
+                        <div class="flex items-center gap-2 mb-2">
+                            <span class="material-symbols-outlined text-primary text-xl">hub</span>
+                            <h3 class="text-slate-800 text-xl font-bold">渠道管理</h3>
+                        </div>
+                        <p class="text-[12px] leading-relaxed text-slate-500 max-w-2xl">
+                            配置消息渠道的应用凭证，用于会议待办推送与通知能力。敏感字段默认不回显明文。
+                        </p>
+                    </div>
+                    <button id="closeChannelConfigModalBtn"
+                        class="glass-button size-9 rounded-lg flex items-center justify-center text-slate-500 hover:text-primary transition-colors shrink-0">
+                        <span class="material-symbols-outlined text-lg">close</span>
+                    </button>
+                </div>
+
+                <div class="glass-card rounded-xl p-2 border border-white/55 mb-4 inline-flex items-center gap-2">
+                    <button id="channelTabWechatBtn" type="button"
+                        class="px-4 py-2 rounded-lg text-xs font-extrabold bg-primary text-white shadow shadow-primary/20">
+                        企业微信
+                    </button>
+                    <button id="channelTabDingTalkBtn" type="button"
+                        class="px-4 py-2 rounded-lg text-xs font-extrabold text-slate-500 hover:text-primary transition-colors">
+                        钉钉
+                    </button>
+                </div>
+
+                <section id="channelWechatPanel" class="space-y-4">
+                    <div class="glass-card rounded-xl p-5 border border-white/55">
+                        <div class="flex items-center justify-between gap-3 mb-4">
+                            <div>
+                                <div class="text-sm font-bold text-slate-800">企业微信渠道配置</div>
+                                <div class="text-[12px] text-slate-500 mt-1">用于推送会议待办、纪要通知与审批提醒</div>
+                            </div>
+                            <span
+                                class="text-[10px] font-bold text-emerald-700 bg-emerald-500/10 border border-emerald-200/70 px-2.5 py-1 rounded-full">建议启用</span>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="text-[12px] font-bold text-slate-700 block mb-2">企业微信 AppKey</label>
+                                <input id="wechatAppKeyInput" type="text" placeholder="例如：wxwork_app_key_xxx"
+                                    class="w-full h-11 px-3 rounded-lg border border-white/60 bg-white/30 text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20" />
+                            </div>
+                            <div>
+                                <label class="text-[12px] font-bold text-slate-700 block mb-2">企业微信 Secret</label>
+                                <input id="wechatSecretInput" type="password" placeholder="请输入 Secret"
+                                    class="w-full h-11 px-3 rounded-lg border border-white/60 bg-white/30 text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20" />
+                            </div>
+                        </div>
+                        <div class="mt-4 grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3">
+                            <div class="rounded-lg border border-white/60 bg-white/20 px-3 py-2 text-[12px] text-slate-600">
+                                回调地址：<span class="font-mono text-[11px]">/api/channel/wecom/callback</span>
+                            </div>
+                            <button id="testWechatConfigBtn" type="button"
+                                class="h-10 px-4 rounded-lg glass-button text-[12px] font-bold text-slate-700">测试连接</button>
+                        </div>
+                        <div id="wechatConfigStatus"
+                            class="hidden mt-3 rounded-lg border border-emerald-200/70 bg-emerald-500/10 px-3 py-2 text-[12px] text-emerald-700">
+                        </div>
+                    </div>
+                </section>
+
+                <section id="channelDingTalkPanel" class="space-y-4 hidden">
+                    <div class="glass-card rounded-xl p-5 border border-white/55">
+                        <div class="flex items-center justify-between gap-3 mb-4">
+                            <div>
+                                <div class="text-sm font-bold text-slate-800">钉钉渠道配置</div>
+                                <div class="text-[12px] text-slate-500 mt-1">用于推送待办、消息通知与流程提醒</div>
+                            </div>
+                            <span
+                                class="text-[10px] font-bold text-amber-700 bg-amber-500/10 border border-amber-200/70 px-2.5 py-1 rounded-full">按需启用</span>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="text-[12px] font-bold text-slate-700 block mb-2">钉钉 AppKey</label>
+                                <input id="dingTalkAppKeyInput" type="text" placeholder="例如：ding_app_key_xxx"
+                                    class="w-full h-11 px-3 rounded-lg border border-white/60 bg-white/30 text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20" />
+                            </div>
+                            <div>
+                                <label class="text-[12px] font-bold text-slate-700 block mb-2">钉钉 Secret</label>
+                                <input id="dingTalkSecretInput" type="password" placeholder="请输入 Secret"
+                                    class="w-full h-11 px-3 rounded-lg border border-white/60 bg-white/30 text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20" />
+                            </div>
+                        </div>
+                        <div class="mt-4 grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3">
+                            <div class="rounded-lg border border-white/60 bg-white/20 px-3 py-2 text-[12px] text-slate-600">
+                                回调地址：<span class="font-mono text-[11px]">/api/channel/dingtalk/callback</span>
+                            </div>
+                            <button id="testDingTalkConfigBtn" type="button"
+                                class="h-10 px-4 rounded-lg glass-button text-[12px] font-bold text-slate-700">测试连接</button>
+                        </div>
+                        <div id="dingTalkConfigStatus"
+                            class="hidden mt-3 rounded-lg border border-emerald-200/70 bg-emerald-500/10 px-3 py-2 text-[12px] text-emerald-700">
+                        </div>
+                    </div>
+                </section>
+
+                <div id="channelConfigResult"
+                    class="hidden mt-4 rounded-xl border border-emerald-200/70 bg-emerald-500/10 px-4 py-3 text-[12px] leading-relaxed text-emerald-700">
+                </div>
+
+                <div class="flex justify-end gap-3 mt-6">
+                    <button id="cancelChannelConfigBtn"
+                        class="glass-button h-10 px-5 rounded-lg text-slate-600 text-sm font-medium">取消</button>
+                    <button id="saveChannelConfigBtn"
+                        class="h-10 px-5 rounded-lg bg-primary text-white text-sm font-bold hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20">
+                        保存配置
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="summaryTemplateConfirmModal" class="fixed inset-0 z-[75] hidden">
+        <div id="summaryTemplateConfirmMask" class="absolute inset-0 bg-slate-900/35 backdrop-blur-sm"></div>
+        <div class="relative h-full w-full flex items-center justify-center p-4">
+            <div class="glass-panel w-full max-w-md rounded-2xl p-6 border-white/60">
+                <div class="flex items-start gap-4">
+                    <div class="size-11 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center shrink-0">
+                        <span class="material-symbols-outlined">sync</span>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="text-slate-800 text-lg font-bold">切换会议纪要模版</h3>
+                        <p class="text-[12px] text-slate-500 leading-relaxed mt-2">
+                            确认切换为 <span id="summaryTemplatePendingName" class="font-bold text-slate-800">新模版</span> 吗？确认后系统会按照新的模版重新生成会议纪要。
+                        </p>
+                    </div>
+                </div>
+                <div class="mt-5 rounded-xl border border-amber-200/70 bg-amber-500/10 px-4 py-3 text-[12px] leading-relaxed text-amber-700">
+                    当前页面内容会被新模版生成的结果替换，转录原文不受影响。
+                </div>
+                <div class="flex justify-end gap-3 mt-6">
+                    <button id="cancelSummaryTemplateSwitchBtn"
+                        class="glass-button h-10 px-5 rounded-lg text-slate-600 text-sm font-medium">取消</button>
+                    <button id="confirmSummaryTemplateSwitchBtn"
+                        class="h-10 px-5 rounded-lg bg-primary text-white text-sm font-bold hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20">
+                        确认切换
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+            (function () {
+                const $ = (id) => document.getElementById(id);
+                const meetingId = new URLSearchParams(window.location.search).get("meetingId") || "m_1772270095754";
+                const storageKey = `focusSegments:${meetingId}`;
+
+                function formatMmSs(ms) {
+                    const totalSec = Math.max(0, Math.floor(ms / 1000));
+                    const mm = String(Math.floor(totalSec / 60)).padStart(2, "0");
+                    const ss = String(totalSec % 60).padStart(2, "0");
+                    return `${mm}:${ss}`;
+                }
+
+                function safeParseSegments() {
+                    try {
+                        const raw = localStorage.getItem(storageKey);
+                        const parsed = raw ? JSON.parse(raw) : [];
+                        return Array.isArray(parsed) ? parsed : [];
+                    } catch {
+                        return [];
+                    }
+                }
+
+                const tabAll = $("summaryTabAll");
+                const tabFocus = $("summaryTabFocus");
+                const tabTranscript = $("summaryTabTranscript");
+                const summaryAll = $("summaryAll");
+                const summaryFocus = $("summaryFocus");
+                const summaryTranscript = $("summaryTranscript");
+                const focusMeta = $("focusMeta");
+                const summaryTemplateSelect = $("summaryTemplateSelect");
+                const summaryTemplateConfirmModal = $("summaryTemplateConfirmModal");
+                const summaryTemplateConfirmMask = $("summaryTemplateConfirmMask");
+                const summaryTemplatePendingName = $("summaryTemplatePendingName");
+                const cancelSummaryTemplateSwitchBtn = $("cancelSummaryTemplateSwitchBtn");
+                const confirmSummaryTemplateSwitchBtn = $("confirmSummaryTemplateSwitchBtn");
+
+                const focusSegmentList = $("focusSegmentList");
+                const focusEmptyState = $("focusEmptyState");
+                const exportBtn = $("exportBtn");
+                const exportModal = $("exportModal");
+                const exportModalMask = $("exportModalMask");
+                const closeExportModalBtn = $("closeExportModalBtn");
+                const cancelExportBtn = $("cancelExportBtn");
+                const todoPushModal = $("todoPushModal");
+                const todoPushModalMask = $("todoPushModalMask");
+                const closeTodoPushModalBtn = $("closeTodoPushModalBtn");
+                const voiceprintModal = $("voiceprintModal");
+                const voiceprintModalMask = $("voiceprintModalMask");
+                const closeVoiceprintModalBtn = $("closeVoiceprintModalBtn");
+                const openVoiceprintEntry = $("openVoiceprintEntry");
+                const openChannelConfigEntry = $("openChannelConfigEntry");
+                const channelConfigModal = $("channelConfigModal");
+                const channelConfigModalMask = $("channelConfigModalMask");
+                const closeChannelConfigModalBtn = $("closeChannelConfigModalBtn");
+                const cancelChannelConfigBtn = $("cancelChannelConfigBtn");
+                const saveChannelConfigBtn = $("saveChannelConfigBtn");
+                const channelConfigResult = $("channelConfigResult");
+                const channelTabWechatBtn = $("channelTabWechatBtn");
+                const channelTabDingTalkBtn = $("channelTabDingTalkBtn");
+                const channelWechatPanel = $("channelWechatPanel");
+                const channelDingTalkPanel = $("channelDingTalkPanel");
+                const wechatAppKeyInput = $("wechatAppKeyInput");
+                const wechatSecretInput = $("wechatSecretInput");
+                const dingTalkAppKeyInput = $("dingTalkAppKeyInput");
+                const dingTalkSecretInput = $("dingTalkSecretInput");
+                const testWechatConfigBtn = $("testWechatConfigBtn");
+                const testDingTalkConfigBtn = $("testDingTalkConfigBtn");
+                const wechatConfigStatus = $("wechatConfigStatus");
+                const dingTalkConfigStatus = $("dingTalkConfigStatus");
+                const qaForm = $("qaForm");
+                const qaInput = $("qaInput");
+                const qaMessages = $("qaMessages");
+                const pushTodoBtn = $("pushTodoBtn");
+                const todoSelectAllBtn = $("todoSelectAllBtn");
+                const todoPushConfirmBtn = $("todoPushConfirmBtn");
+                const todoPushResult = $("todoPushResult");
+                const todoSelectedMeta = $("todoSelectedMeta");
+                const todoCheckboxes = Array.from(document.querySelectorAll(".todo-checkbox"));
+                const voiceAutoToggle = $("voiceAutoToggle");
+                const voiceSyncToggle = $("voiceSyncToggle");
+                const summaryTemplates = {
+                    standard: {
+                        name: "标准会议纪要",
+                        html: `
+                        <div class="glass-panel rounded-xl p-5 space-y-4">
+                            <section>
+                                <div class="flex items-center justify-between gap-3 mb-3">
+                                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">会议主题</span>
+                                    <span class="text-[10px] font-bold text-primary bg-primary/10 border border-primary/20 px-2 py-1 rounded-full">标准会议纪要</span>
+                                </div>
+                                <p class="text-slate-800 text-lg font-bold leading-tight">智慧政务系统国产化适配方案与内网安全架构评审</p>
+                            </section>
+                            <div class="h-px bg-gradient-to-r from-transparent via-slate-300/30 to-transparent"></div>
+                            <section>
+                                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-4">核心决策</span>
+                                <div class="space-y-4">
+                                    <div class="flex gap-4">
+                                        <span class="material-symbols-outlined text-primary text-xl mt-0.5">check_circle</span>
+                                        <p class="text-sm leading-relaxed text-slate-600">确立以<span class="text-slate-800 font-bold">"鲲鹏+昇腾"</span>为主导的离线AI算力底座架构。</p>
+                                    </div>
+                                    <div class="flex gap-4">
+                                        <span class="material-symbols-outlined text-primary text-xl mt-0.5">check_circle</span>
+                                        <p class="text-sm leading-relaxed text-slate-600">通过<span class="text-slate-800 font-bold">"数据不出内网"</span>的安全基准要求，物理隔离敏感操作。</p>
+                                    </div>
+                                </div>
+                            </section>
+                            <div class="h-px bg-gradient-to-r from-transparent via-slate-300/30 to-transparent"></div>
+                            <section>
+                                <div class="flex items-center justify-between gap-3 mb-4">
+                                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">待办事项</span>
+                                    <button id="pushTodoBtn" class="glass-button h-8 px-3 rounded-lg text-slate-600 text-[11px] font-bold flex items-center gap-1.5">
+                                        <span class="material-symbols-outlined text-base">task</span> 转为企业微信待办
+                                    </button>
+                                </div>
+                                <div class="space-y-3">
+                                    <div class="glass-card-inner flex items-center gap-4">
+                                        <span class="material-symbols-outlined text-slate-400">check_box_outline_blank</span>
+                                        <div>
+                                            <p class="text-sm font-bold text-slate-800">制定数据脱敏技术方案</p>
+                                            <p class="text-[11px] text-slate-500">负责人: 梁总 · 截止下周二</p>
+                                        </div>
+                                    </div>
+                                    <div class="glass-card-inner flex items-center gap-4">
+                                        <span class="material-symbols-outlined text-slate-400">check_box_outline_blank</span>
+                                        <div>
+                                            <p class="text-sm font-bold text-slate-800">完成核心组件性能压力测试</p>
+                                            <p class="text-[11px] text-slate-500">负责人: 陈工 · 截止下周五</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+                            <div class="pt-2 flex flex-wrap gap-2">
+                                <span class="px-2 py-1 rounded-md bg-white/40 border border-white/60 text-[10px] font-bold text-slate-500">#国产化适配</span>
+                                <span class="px-2 py-1 rounded-md bg-white/40 border border-white/60 text-[10px] font-bold text-slate-500">#内网安全</span>
+                                <span class="px-2 py-1 rounded-md bg-white/40 border border-white/60 text-[10px] font-bold text-slate-500">#AI评审</span>
+                            </div>
+                        </div>
+                        <div class="glass-panel bg-primary/5 rounded-xl p-5 flex items-start gap-4 border-primary/10">
+                            <span class="material-symbols-outlined text-primary text-2xl">shield_person</span>
+                            <div class="text-[12px] leading-relaxed">
+                                <span class="font-bold text-slate-800 block mb-1">数据主权保障</span>
+                                所有的音频转录与摘要提取均在本地计算单元完成，完全物理隔离外部网络通讯。
+                            </div>
+                        </div>
+                        `
+                    },
+                    review: {
+                        name: "项目复盘模版",
+                        html: `
+                        <div class="glass-panel rounded-xl p-5 space-y-4">
+                            <section>
+                                <div class="flex items-center justify-between gap-3 mb-3">
+                                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">复盘主题</span>
+                                    <span class="text-[10px] font-bold text-cyan-700 bg-cyan-500/10 border border-cyan-200/70 px-2 py-1 rounded-full">项目复盘模版</span>
+                                </div>
+                                <p class="text-slate-800 text-lg font-bold leading-tight">国产化适配项目阶段复盘与下阶段推进计划</p>
+                            </section>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div class="glass-card-inner">
+                                    <p class="text-[10px] font-bold text-slate-400 mb-1">目标达成</p>
+                                    <p class="text-sm font-bold text-slate-800">架构路线已确认</p>
+                                </div>
+                                <div class="glass-card-inner">
+                                    <p class="text-[10px] font-bold text-slate-400 mb-1">主要风险</p>
+                                    <p class="text-sm font-bold text-slate-800">性能压测待完成</p>
+                                </div>
+                                <div class="glass-card-inner">
+                                    <p class="text-[10px] font-bold text-slate-400 mb-1">下一节点</p>
+                                    <p class="text-sm font-bold text-slate-800">下周五前出报告</p>
+                                </div>
+                            </div>
+                            <section>
+                                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-3">问题归因</span>
+                                <div class="space-y-3 text-sm text-slate-600 leading-relaxed">
+                                    <p><span class="font-bold text-slate-800">资源层面：</span>核心组件性能压测依赖离线算力环境，需提前锁定测试窗口。</p>
+                                    <p><span class="font-bold text-slate-800">流程层面：</span>数据脱敏方案与安全评审需要并行推进，避免后置阻塞。</p>
+                                    <p><span class="font-bold text-slate-800">协作层面：</span>研发、安全、运维需要统一国产化适配验收口径。</p>
+                                </div>
+                            </section>
+                            <section>
+                                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-3">改进动作</span>
+                                <div class="space-y-3">
+                                    <div class="glass-card-inner flex items-start gap-3">
+                                        <span class="material-symbols-outlined text-cyan-600 text-xl">trending_up</span>
+                                        <p class="text-sm text-slate-600 leading-relaxed">建立每日压测进展同步机制，由陈工输出性能问题清单。</p>
+                                    </div>
+                                    <div class="glass-card-inner flex items-start gap-3">
+                                        <span class="material-symbols-outlined text-cyan-600 text-xl">fact_check</span>
+                                        <p class="text-sm text-slate-600 leading-relaxed">梁总牵头补齐脱敏规则，形成安全评审附件。</p>
+                                    </div>
+                                </div>
+                            </section>
+                        </div>
+                        `
+                    },
+                    report: {
+                        name: "政企汇报模版",
+                        html: `
+                        <div class="glass-panel rounded-xl p-5 space-y-4">
+                            <section class="text-center">
+                                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-200/70 text-amber-700 text-[10px] font-extrabold mb-3">
+                                    政企汇报模版
+                                </div>
+                                <p class="text-slate-800 text-lg font-bold leading-tight">智慧政务国产化适配工作推进情况汇报</p>
+                                <p class="text-[12px] text-slate-500 mt-2">汇报口径：阶段进展、关键成果、需协调事项、下一步计划</p>
+                            </section>
+                            <div class="h-px bg-gradient-to-r from-transparent via-slate-300/30 to-transparent"></div>
+                            <section>
+                                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-3">一、总体情况</span>
+                                <p class="text-sm text-slate-600 leading-relaxed">本次会议围绕国产化算力底座、内网安全架构与离线智能处理能力展开评审，已形成总体技术路线和安全边界要求。</p>
+                            </section>
+                            <section>
+                                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-3">二、重点工作进展</span>
+                                <div class="space-y-3">
+                                    <div class="glass-card-inner">
+                                        <p class="text-sm font-bold text-slate-800 mb-1">国产化算力路线</p>
+                                        <p class="text-[12px] text-slate-500 leading-relaxed">明确以“鲲鹏+昇腾”为主导的离线 AI 算力底座。</p>
+                                    </div>
+                                    <div class="glass-card-inner">
+                                        <p class="text-sm font-bold text-slate-800 mb-1">数据安全要求</p>
+                                        <p class="text-[12px] text-slate-500 leading-relaxed">坚持数据不出内网，敏感操作采用物理隔离方式处理。</p>
+                                    </div>
+                                </div>
+                            </section>
+                            <section>
+                                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-3">三、需协调事项</span>
+                                <p class="text-sm text-slate-600 leading-relaxed">需协调测试环境窗口、脱敏规则评审和性能压测资源，确保下阶段验收不受影响。</p>
+                            </section>
+                            <section>
+                                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-3">四、下一步安排</span>
+                                <p class="text-sm text-slate-600 leading-relaxed">下周完成数据脱敏技术方案与核心组件性能压力测试，并形成正式汇报附件。</p>
+                            </section>
+                        </div>
+                        `
+                    }
+                };
+                let currentSummaryTemplate = "standard";
+                let pendingSummaryTemplate = "";
+
+                function setSwitchState(toggleEl, enabled) {
+                    if (!toggleEl) return;
+                    const knob = toggleEl.querySelector("span");
+                    toggleEl.classList.toggle("bg-primary", enabled);
+                    toggleEl.classList.toggle("bg-slate-300/70", !enabled);
+                    if (knob) {
+                        knob.classList.toggle("translate-x-6", enabled);
+                        knob.classList.toggle("translate-x-1", !enabled);
+                    }
+                    toggleEl.dataset.enabled = enabled ? "true" : "false";
+                }
+
+                function bindPushTodoButton() {
+                    const latestPushTodoBtn = $("pushTodoBtn");
+                    latestPushTodoBtn?.addEventListener("click", () => {
+                        setTab("all");
+                        openTodoPushModal();
+                    });
+                }
+
+                function openSummaryTemplateConfirmModal(nextTemplate) {
+                    const nextMeta = summaryTemplates[nextTemplate];
+                    if (!summaryTemplateConfirmModal || !nextMeta) return;
+                    pendingSummaryTemplate = nextTemplate;
+                    if (summaryTemplatePendingName) summaryTemplatePendingName.textContent = nextMeta.name;
+                    summaryTemplateConfirmModal.classList.remove("hidden");
+                    document.body.classList.add("overflow-hidden");
+                }
+
+                function closeSummaryTemplateConfirmModal() {
+                    pendingSummaryTemplate = "";
+                    if (summaryTemplateConfirmModal) summaryTemplateConfirmModal.classList.add("hidden");
+                    if (summaryTemplateSelect) summaryTemplateSelect.value = currentSummaryTemplate;
+                    document.body.classList.remove("overflow-hidden");
+                }
+
+                function confirmSummaryTemplateSwitch() {
+                    const nextTemplate = pendingSummaryTemplate;
+                    const nextMeta = summaryTemplates[nextTemplate];
+                    if (!summaryAll || !nextMeta) {
+                        closeSummaryTemplateConfirmModal();
+                        return;
+                    }
+                    summaryTemplateConfirmModal?.classList.add("hidden");
+                    document.body.classList.remove("overflow-hidden");
+                    currentSummaryTemplate = nextTemplate;
+                    if (summaryTemplateSelect) summaryTemplateSelect.value = currentSummaryTemplate;
+                    setTab("all");
+                    summaryAll.innerHTML = `
+                        <div class="glass-panel rounded-xl p-8 min-h-[280px] flex flex-col items-center justify-center text-center">
+                            <div class="size-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mb-4 animate-pulse">
+                                <span class="material-symbols-outlined">auto_awesome</span>
+                            </div>
+                            <p class="text-base font-bold text-slate-800">正在按「${nextMeta.name}」重新生成会议纪要</p>
+                            <p class="text-[12px] text-slate-500 mt-2">系统会保留转录原文，并应用新模版重新组织总结结构。</p>
+                        </div>
+                    `;
+                    window.setTimeout(() => {
+                        summaryAll.innerHTML = nextMeta.html;
+                        bindPushTodoButton();
+                    }, 700);
+                    pendingSummaryTemplate = "";
+                }
+
+                function setTab(mode) {
+                    const isAll = mode === "all";
+                    const isFocus = mode === "focus";
+                    const isTranscript = mode === "transcript";
+                    if (summaryAll) summaryAll.classList.toggle("hidden", !isAll);
+                    if (summaryFocus) summaryFocus.classList.toggle("hidden", !isFocus);
+                    if (summaryTranscript) summaryTranscript.classList.toggle("hidden", !isTranscript);
+
+                    if (tabAll) {
+                        tabAll.classList.toggle("bg-primary", isAll);
+                        tabAll.classList.toggle("text-white", isAll);
+                        tabAll.classList.toggle("text-slate-500", !isAll);
+                    }
+                    if (tabFocus) {
+                        tabFocus.classList.toggle("bg-primary", isFocus);
+                        tabFocus.classList.toggle("text-white", isFocus);
+                        tabFocus.classList.toggle("text-slate-500", !isFocus);
+                    }
+                    if (tabTranscript) {
+                        tabTranscript.classList.toggle("bg-primary", isTranscript);
+                        tabTranscript.classList.toggle("text-white", isTranscript);
+                        tabTranscript.classList.toggle("text-slate-500", !isTranscript);
+                    }
+
+                    // 小阴影只给激活项
+                    if (tabAll) tabAll.classList.toggle("shadow", isAll);
+                    if (tabAll) tabAll.classList.toggle("shadow-primary/20", isAll);
+                    if (tabFocus) tabFocus.classList.toggle("shadow", isFocus);
+                    if (tabFocus) tabFocus.classList.toggle("shadow-primary/20", isFocus);
+                    if (tabTranscript) tabTranscript.classList.toggle("shadow", isTranscript);
+                    if (tabTranscript) tabTranscript.classList.toggle("shadow-primary/20", isTranscript);
+                }
+
+                function renderFocusSegments() {
+                    const segments = safeParseSegments()
+                        .filter(s => s && typeof s === "object" && s.segmentId)
+                        .sort((a, b) => (Number(a.startOffsetMs || 0) - Number(b.startOffsetMs || 0)));
+
+                    const ended = segments.filter(s => s.endOffsetMs != null);
+                    const active = segments.filter(s => s.endOffsetMs == null);
+
+                    if (focusMeta) {
+                        const total = segments.length;
+                        const activeText = active.length ? ` · 进行中 ${active.length} 段` : "";
+                        focusMeta.textContent = total ? `已标记 ${total} 段重点${activeText}` : "未标记重点段";
+                    }
+
+                    if (!focusSegmentList) return;
+                    focusSegmentList.innerHTML = "";
+
+                    if (segments.length === 0) {
+                        focusEmptyState?.classList.remove("hidden");
+                        return;
+                    }
+                    focusEmptyState?.classList.add("hidden");
+
+                    segments.forEach((s, idx) => {
+                        const startHm = s.startClockHm || "--:--";
+                        const endOffsetMs = (s.endOffsetMs == null) ? null : Number(s.endOffsetMs);
+                        const startOffsetMs = Number(s.startOffsetMs || 0);
+                        const durationMs = (endOffsetMs == null) ? null : Math.max(0, endOffsetMs - startOffsetMs);
+
+                        const row = document.createElement("div");
+                        row.className = "bg-white/40 border border-white/60 rounded-xl px-4 py-3 flex items-center justify-between gap-3";
+                        row.innerHTML = `
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2">
+                                <span class="text-[10px] font-extrabold tracking-widest bg-rose-500/10 text-rose-600 border border-rose-200/60 px-2 py-0.5 rounded-full">
+                                    段 #${String(idx + 1).padStart(2, "0")}
+                                </span>
+                                <span class="text-sm font-bold text-slate-800 truncate">开始：${startHm}</span>
+                                ${endOffsetMs == null
+                                ? `<span class="text-[10px] font-extrabold bg-amber-500/10 text-amber-700 border border-amber-200/60 px-2 py-0.5 rounded-full">进行中</span>`
+                                : ``}
+                            </div>
+                            <div class="text-[11px] text-slate-500 mt-1">
+                                ${endOffsetMs == null
+                                ? `未结束：请回到实时页点击「结束重点」或「结束会议」自动收口`
+                                : `时长：${formatMmSs(durationMs)}`}
+                            </div>
+                        </div>
+                        <div class="shrink-0 flex items-center gap-3">
+                            <span class="text-[11px] text-slate-400 font-mono">+${formatMmSs(startOffsetMs)}</span>
+                            <div class="h-4 w-px bg-slate-200"></div>
+                            <div class="flex items-center gap-1">
+                                <button class="w-6 h-6 flex items-center justify-center rounded-md hover:bg-slate-200/50 text-slate-400 hover:text-primary transition-colors" title="播放此段落">
+                                    <span class="material-symbols-outlined text-[16px]">play_arrow</span>
+                                </button>
+                                <button class="w-6 h-6 flex items-center justify-center rounded-md hover:bg-rose-50 text-slate-400 hover:text-rose-500 transition-colors" title="删除">
+                                    <span class="material-symbols-outlined text-[14px]">delete</span>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                        focusSegmentList.appendChild(row);
+                    });
+                }
+
+                tabAll?.addEventListener("click", () => setTab("all"));
+                tabFocus?.addEventListener("click", () => { setTab("focus"); renderFocusSegments(); });
+                tabTranscript?.addEventListener("click", () => setTab("transcript"));
+
+                function renderTodoSelectionMeta() {
+                    if (!todoSelectedMeta) return;
+                    const selected = todoCheckboxes.filter(item => item.checked).length;
+                    todoSelectedMeta.textContent = `已选 ${selected} / ${todoCheckboxes.length}`;
+                    if (todoSelectAllBtn) {
+                        todoSelectAllBtn.textContent = selected === todoCheckboxes.length ? "取消全选" : "全选";
+                    }
+                }
+
+                function openTodoPushModal() {
+                    if (!todoPushModal) return;
+                    todoPushModal.classList.remove("hidden");
+                    document.body.classList.add("overflow-hidden");
+                }
+
+                function closeTodoPushModal() {
+                    if (!todoPushModal) return;
+                    todoPushModal.classList.add("hidden");
+                    document.body.classList.remove("overflow-hidden");
+                }
+
+                function openVoiceprintModal() {
+                    if (!voiceprintModal) return;
+                    voiceprintModal.classList.remove("hidden");
+                    document.body.classList.add("overflow-hidden");
+                }
+
+                function closeVoiceprintModal() {
+                    if (!voiceprintModal) return;
+                    voiceprintModal.classList.add("hidden");
+                    document.body.classList.remove("overflow-hidden");
+                }
+
+                function openChannelConfigModal() {
+                    if (!channelConfigModal) return;
+                    channelConfigModal.classList.remove("hidden");
+                    document.body.classList.add("overflow-hidden");
+                }
+
+                function closeChannelConfigModal() {
+                    if (!channelConfigModal) return;
+                    channelConfigModal.classList.add("hidden");
+                    document.body.classList.remove("overflow-hidden");
+                }
+
+                function setChannelTab(tabName) {
+                    const isWechat = tabName === "wechat";
+                    if (channelWechatPanel) channelWechatPanel.classList.toggle("hidden", !isWechat);
+                    if (channelDingTalkPanel) channelDingTalkPanel.classList.toggle("hidden", isWechat);
+
+                    if (channelTabWechatBtn) {
+                        channelTabWechatBtn.classList.toggle("bg-primary", isWechat);
+                        channelTabWechatBtn.classList.toggle("text-white", isWechat);
+                        channelTabWechatBtn.classList.toggle("shadow", isWechat);
+                        channelTabWechatBtn.classList.toggle("shadow-primary/20", isWechat);
+                        channelTabWechatBtn.classList.toggle("text-slate-500", !isWechat);
+                    }
+                    if (channelTabDingTalkBtn) {
+                        channelTabDingTalkBtn.classList.toggle("bg-primary", !isWechat);
+                        channelTabDingTalkBtn.classList.toggle("text-white", !isWechat);
+                        channelTabDingTalkBtn.classList.toggle("shadow", !isWechat);
+                        channelTabDingTalkBtn.classList.toggle("shadow-primary/20", !isWechat);
+                        channelTabDingTalkBtn.classList.toggle("text-slate-500", isWechat);
+                    }
+                }
+
+                bindPushTodoButton();
+
+                closeTodoPushModalBtn?.addEventListener("click", closeTodoPushModal);
+                todoPushModalMask?.addEventListener("click", closeTodoPushModal);
+                summaryTemplateSelect?.addEventListener("change", () => {
+                    const nextTemplate = summaryTemplateSelect.value;
+                    if (nextTemplate === currentSummaryTemplate) return;
+                    openSummaryTemplateConfirmModal(nextTemplate);
+                });
+                summaryTemplateConfirmMask?.addEventListener("click", closeSummaryTemplateConfirmModal);
+                cancelSummaryTemplateSwitchBtn?.addEventListener("click", closeSummaryTemplateConfirmModal);
+                confirmSummaryTemplateSwitchBtn?.addEventListener("click", confirmSummaryTemplateSwitch);
+                closeVoiceprintModalBtn?.addEventListener("click", closeVoiceprintModal);
+                voiceprintModalMask?.addEventListener("click", closeVoiceprintModal);
+                openVoiceprintEntry?.addEventListener("click", openVoiceprintModal);
+                openChannelConfigEntry?.addEventListener("click", (e) => {
+                    e.preventDefault();
+                    setChannelTab("wechat");
+                    if (channelConfigResult) channelConfigResult.classList.add("hidden");
+                    openChannelConfigModal();
+                });
+                closeChannelConfigModalBtn?.addEventListener("click", closeChannelConfigModal);
+                cancelChannelConfigBtn?.addEventListener("click", closeChannelConfigModal);
+                channelConfigModalMask?.addEventListener("click", closeChannelConfigModal);
+                channelTabWechatBtn?.addEventListener("click", () => setChannelTab("wechat"));
+                channelTabDingTalkBtn?.addEventListener("click", () => setChannelTab("dingtalk"));
+                testWechatConfigBtn?.addEventListener("click", () => {
+                    if (!wechatConfigStatus) return;
+                    const ready = Boolean(wechatAppKeyInput?.value?.trim() && wechatSecretInput?.value?.trim());
+                    wechatConfigStatus.classList.remove("hidden", "border-emerald-200/70", "bg-emerald-500/10", "text-emerald-700", "border-amber-200/70", "bg-amber-500/10", "text-amber-700");
+                    if (ready) {
+                        wechatConfigStatus.classList.add("border-emerald-200/70", "bg-emerald-500/10", "text-emerald-700");
+                        wechatConfigStatus.textContent = "企业微信连接测试通过：凭证格式有效，可发起后端鉴权。";
+                    } else {
+                        wechatConfigStatus.classList.add("border-amber-200/70", "bg-amber-500/10", "text-amber-700");
+                        wechatConfigStatus.textContent = "请先填写企业微信 AppKey 与 Secret 再测试连接。";
+                    }
+                });
+                testDingTalkConfigBtn?.addEventListener("click", () => {
+                    if (!dingTalkConfigStatus) return;
+                    const ready = Boolean(dingTalkAppKeyInput?.value?.trim() && dingTalkSecretInput?.value?.trim());
+                    dingTalkConfigStatus.classList.remove("hidden", "border-emerald-200/70", "bg-emerald-500/10", "text-emerald-700", "border-amber-200/70", "bg-amber-500/10", "text-amber-700");
+                    if (ready) {
+                        dingTalkConfigStatus.classList.add("border-emerald-200/70", "bg-emerald-500/10", "text-emerald-700");
+                        dingTalkConfigStatus.textContent = "钉钉连接测试通过：凭证格式有效，可发起后端鉴权。";
+                    } else {
+                        dingTalkConfigStatus.classList.add("border-amber-200/70", "bg-amber-500/10", "text-amber-700");
+                        dingTalkConfigStatus.textContent = "请先填写钉钉 AppKey 与 Secret 再测试连接。";
+                    }
+                });
+                saveChannelConfigBtn?.addEventListener("click", () => {
+                    const wechatConfigured = Boolean(wechatAppKeyInput?.value?.trim() && wechatSecretInput?.value?.trim());
+                    const dingTalkConfigured = Boolean(dingTalkAppKeyInput?.value?.trim() && dingTalkSecretInput?.value?.trim());
+                    if (!channelConfigResult) return;
+                    channelConfigResult.classList.remove("hidden", "border-amber-200/70", "bg-amber-500/10", "text-amber-700", "border-emerald-200/70", "bg-emerald-500/10", "text-emerald-700");
+                    if (!wechatConfigured && !dingTalkConfigured) {
+                        channelConfigResult.classList.add("border-amber-200/70", "bg-amber-500/10", "text-amber-700");
+                        channelConfigResult.textContent = "未检测到完整渠道配置，请至少完成一个渠道的 AppKey 与 Secret。";
+                        return;
+                    }
+                    channelConfigResult.classList.add("border-emerald-200/70", "bg-emerald-500/10", "text-emerald-700");
+                    channelConfigResult.textContent =
+                        `配置已保存。企业微信：${wechatConfigured ? "已配置" : "未配置"}；钉钉：${dingTalkConfigured ? "已配置" : "未配置"}。`;
+                });
+
+                [voiceAutoToggle, voiceSyncToggle].forEach((toggleEl) => {
+                    toggleEl?.addEventListener("click", () => {
+                        const next = toggleEl.dataset.enabled !== "true";
+                        setSwitchState(toggleEl, next);
+                    });
+                });
+
+                todoCheckboxes.forEach((checkbox) => {
+                    checkbox.addEventListener("change", renderTodoSelectionMeta);
+                });
+
+                todoSelectAllBtn?.addEventListener("click", () => {
+                    const allSelected = todoCheckboxes.every(item => item.checked);
+                    todoCheckboxes.forEach((item) => {
+                        item.checked = !allSelected;
+                    });
+                    renderTodoSelectionMeta();
+                });
+
+                todoPushConfirmBtn?.addEventListener("click", () => {
+                    const selectedRows = todoCheckboxes
+                        .map((checkbox) => checkbox.closest(".todo-item"))
+                        .filter((row, index) => todoCheckboxes[index]?.checked && row);
+                    if (selectedRows.length === 0) {
+                        if (todoPushResult) {
+                            todoPushResult.classList.remove("hidden");
+                            todoPushResult.classList.remove("border-emerald-200/70", "bg-emerald-500/10", "text-emerald-700");
+                            todoPushResult.classList.add("border-amber-200/70", "bg-amber-500/10", "text-amber-700");
+                            todoPushResult.textContent = "请至少选择一条待办后再推送。";
+                        }
+                        return;
+                    }
+
+                    const detailText = selectedRows.map((row) => {
+                        const title = row.querySelector("p.text-sm")?.textContent?.trim() || "未命名待办";
+                        const owner = row.querySelector(".todo-owner")?.value?.trim() || "待补充";
+                        const deadline = row.querySelector(".todo-deadline")?.value?.trim() || "待补充";
+                        return `${title} / ${owner} / ${deadline}`;
+                    }).join("；");
+
+                    if (todoPushResult) {
+                        todoPushResult.classList.remove("hidden", "border-amber-200/70", "bg-amber-500/10", "text-amber-700");
+                        todoPushResult.classList.add("border-emerald-200/70", "bg-emerald-500/10", "text-emerald-700");
+                        todoPushResult.textContent = `已发起 ${selectedRows.length} 条待办推送请求。推送目标为企业微信待办 API；系统不在本地保存待办，仅保留会议纪要原文。明细：${detailText}`;
+                    }
+                });
+
+                function appendQaMessage(role, content) {
+                    if (!qaMessages) return;
+                    const row = document.createElement("div");
+                    row.className = role === "user" ? "flex justify-end" : "flex justify-start";
+                    const bubble = document.createElement("div");
+                    bubble.className = role === "user"
+                        ? "max-w-[90%] bg-primary text-white rounded-2xl rounded-tr-md px-4 py-3"
+                        : "max-w-[90%] bg-white/45 border border-white/70 rounded-2xl rounded-tl-md px-4 py-3";
+                    if (role === "user") {
+                        const text = document.createElement("p");
+                        text.className = "text-sm leading-relaxed";
+                        text.textContent = content;
+                        bubble.appendChild(text);
+                    } else {
+                        const title = document.createElement("p");
+                        title.className = "text-[12px] font-bold text-primary mb-1";
+                        title.textContent = "会议助手";
+                        const text = document.createElement("p");
+                        text.className = "text-sm leading-relaxed text-slate-600";
+                        text.textContent = content;
+                        bubble.appendChild(title);
+                        bubble.appendChild(text);
+                    }
+                    row.appendChild(bubble);
+                    qaMessages.appendChild(row);
+                    qaMessages.scrollTop = qaMessages.scrollHeight;
+                }
+
+                function answerFromMeeting(questionRaw) {
+                    const q = questionRaw.toLowerCase();
+                    if (!q.trim()) return "请输入具体问题，例如“本次会议的核心决策是什么？”。";
+
+                    if (q.includes("核心") || q.includes("决策") || q.includes("结论")) {
+                        return "本次核心决策是：1）采用“鲲鹏+昇腾”作为离线AI算力底座；2）坚持“数据不出内网”，通过物理隔离保障安全。";
+                    }
+                    if (q.includes("待办") || q.includes("任务") || q.includes("todo")) {
+                        return "当前待办有两项：1）梁总负责制定数据脱敏技术方案（下周二前）；2）陈工负责完成核心组件性能压力测试（下周五前）。";
+                    }
+                    if (q.includes("准确率") || q.includes("识别")) {
+                        return "会议中明确目标：在不联网场景下，离线识别准确率需要达到 95% 以上。";
+                    }
+                    if (q.includes("安全") || q.includes("内网")) {
+                        return "安全方向包括：数据不出域、专属物理隔离网段、离线处理与本地化部署，满足国企场景的安全合规要求。";
+                    }
+                    if (q.includes("谁负责") || q.includes("负责人") || q.includes("谁")) {
+                        return "已明确负责人：数据脱敏由梁总负责，性能压测由陈工负责。";
+                    }
+                    return "我已基于会议纪要检索到相关内容。你可以继续追问：核心决策、重点风险、待办事项、负责人、截止时间、某段发言要点。";
+                }
+
+                qaForm?.addEventListener("submit", (e) => {
+                    e.preventDefault();
+                    const question = qaInput?.value?.trim() || "";
+                    if (!question) return;
+                    appendQaMessage("user", question);
+                    if (qaInput) qaInput.value = "";
+                    const answer = answerFromMeeting(question);
+                    window.setTimeout(() => appendQaMessage("assistant", answer), 180);
+                });
+
+                qaInput?.addEventListener("keydown", (e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        qaForm?.requestSubmit();
+                    }
+                });
+
+                function openExportModal() {
+                    if (!exportModal) return;
+                    exportModal.classList.remove("hidden");
+                    document.body.classList.add("overflow-hidden");
+                }
+
+                function closeExportModal() {
+                    if (!exportModal) return;
+                    exportModal.classList.add("hidden");
+                    document.body.classList.remove("overflow-hidden");
+                }
+
+                exportBtn?.addEventListener("click", openExportModal);
+                closeExportModalBtn?.addEventListener("click", closeExportModal);
+                cancelExportBtn?.addEventListener("click", closeExportModal);
+                exportModalMask?.addEventListener("click", closeExportModal);
+                document.addEventListener("keydown", (e) => {
+                    if (e.key === "Escape") {
+                        closeExportModal();
+                        closeTodoPushModal();
+                        closeSummaryTemplateConfirmModal();
+                        closeVoiceprintModal();
+                        closeChannelConfigModal();
+                    }
+                });
+
+                // 默认：全程总结
+                setTab("all");
+                setChannelTab("wechat");
+                if (new URLSearchParams(window.location.search).get("openVoiceprint") === "1") {
+                    openVoiceprintModal();
+                }
+                if (new URLSearchParams(window.location.search).get("openChannelConfig") === "1") {
+                    if (channelConfigResult) channelConfigResult.classList.add("hidden");
+                    openChannelConfigModal();
+                }
+                renderFocusSegments();
+                renderTodoSelectionMeta();
+                setSwitchState(voiceAutoToggle, true);
+                setSwitchState(voiceSyncToggle, true);
+            })();
+    </script>
+    <script>
+        (function () {
+            var exportBtn = document.getElementById("exportBtn");
+            var exportModal = document.getElementById("exportModal");
+            var exportModalMask = document.getElementById("exportModalMask");
+            var closeExportModalBtn = document.getElementById("closeExportModalBtn");
+            var cancelExportBtn = document.getElementById("cancelExportBtn");
+            var voiceprintModal = document.getElementById("voiceprintModal");
+            var channelConfigModal = document.getElementById("channelConfigModal");
+            var query = new URLSearchParams(window.location.search);
+
+            if (!exportBtn || !exportModal) return;
+
+            function openExportModalFallback() {
+                exportModal.classList.remove("hidden");
+                document.body.classList.add("overflow-hidden");
+            }
+
+            function closeExportModalFallback() {
+                exportModal.classList.add("hidden");
+                document.body.classList.remove("overflow-hidden");
+            }
+
+            exportBtn.addEventListener("click", openExportModalFallback);
+            if (closeExportModalBtn) closeExportModalBtn.addEventListener("click", closeExportModalFallback);
+            if (cancelExportBtn) cancelExportBtn.addEventListener("click", closeExportModalFallback);
+            if (exportModalMask) exportModalMask.addEventListener("click", closeExportModalFallback);
+
+            if (query.get("openVoiceprint") === "1" && voiceprintModal) {
+                voiceprintModal.classList.remove("hidden");
+                document.body.classList.add("overflow-hidden");
+            }
+            if (query.get("openChannelConfig") === "1" && channelConfigModal) {
+                channelConfigModal.classList.remove("hidden");
+                document.body.classList.add("overflow-hidden");
+            }
+        })();
+    </script>
+
+</body>
+
+</html>

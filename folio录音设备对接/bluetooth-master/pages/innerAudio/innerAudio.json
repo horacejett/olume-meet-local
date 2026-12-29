@@ -1,0 +1,9 @@
+{
+  "navigationBarTitleText": "",
+  "backgroundTextStyle": "light", 
+  "navigationStyle": "default",  
+  "enablePullDownRefresh": false,
+  "disableScroll": true,
+  "usingComponents": { 
+  }
+}

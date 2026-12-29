@@ -1,0 +1,9 @@
+{
+  "navigationBarTitleText": "实时转写",
+  "backgroundTextStyle": "light",  
+  "navigationStyle": "default",
+  "enablePullDownRefresh": false,
+  "disableScroll": true,
+  "usingComponents": { 
+  }
+}

@@ -1,0 +1,32 @@
+/* pageO/components/tab-list/tab-list.wxss */
+.item-bg{
+  padding: 12rpx 20rpx;
+  border-radius: 27rpx;
+  font-size: 26rpx;
+  display: inline-block;
+  margin: 0rpx 10rpx;
+  text-align: center;
+}
+
+.bot-sel {
+  color: #373737;
+  background-color: rgba(202, 202, 202, 0.4);
+}
+.not-sel {
+  background-color: rgba(248,117,46,0.12);
+  color: #F8752E;
+}
+
+.scroll-x{
+  width: 100%;
+  white-space: nowrap;
+}
+
+.w-460{
+  width: 460rpx;
+}
+
+.w-680{
+  width: 680rpx;
+}
+

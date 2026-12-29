@@ -1,0 +1,25 @@
+{
+  "name": "智能会议助手",
+  "appid": "__UNI__MEETING",
+  "description": "智能会议助手 - 实时转录、重点标记、摘要归档",
+  "versionName": "1.0.0",
+  "versionCode": "100",
+  "transformPx": false,
+  "mp-weixin": {
+    "appid": "wxe817ff666650c96e",
+    "setting": {
+      "urlCheck": false,
+      "es6": true,
+      "postcss": true,
+      "minified": true
+    },
+    "usingComponents": true,
+    "requiredBackgroundModes": ["audio"],
+    "permission": {
+      "scope.userLocation": {
+        "desc": "用于扫描附近的蓝牙录音卡"
+      }
+    },
+    "requiredPrivateInfos": []
+  }
+}

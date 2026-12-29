@@ -1,0 +1,9 @@
+<!--pagezj/pages/recording/recording.wxml-->
+
+
+<canvas  type="2d" id="waveCanvas" style="margin-top: 30rpx;"></canvas>
+
+<view class="flex-row-center mtg-30">
+  <t-button t-class="t-button " style="width: 160rpx; margin-right: 30rpx;" size="small" bindtap="onClick" shape="round">{{isRecording?'关闭录音':'开启录音'}}</t-button> 
+  <t-button t-class="t-button " style="width: 160rpx;" size="small" bindtap="audioPalyClick" shape="round">播放</t-button>
+</view>

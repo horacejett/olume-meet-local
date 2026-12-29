@@ -1,0 +1,30 @@
+<!--pages/innerAudio/innerAudio.wxml-->
+<view class="flex-col">
+
+  <!-- 音波区域 -->
+  <!-- <canvas canvas-id="waveCanvas" id="waveCanvas" class="wave"></canvas> -->
+  <canvas type="2d" id="musicCanvas" class="canvas"></canvas>
+
+  <!-- 控制区域 -->
+  <view class="pd-30 bg-white">
+    <view class="flex-row-center ft-22">
+      <text class="mrg-20">{{currentTime}}</text>
+      <t-progress class="flex-1" stroke-width="2" percentage="{{progressPercent}}" label="" color="#000000" track-color="#dddddd" />
+      <text class="mlg-20">{{totalTime}}</text>
+    </view>
+    <view class="flex-row-center mtg-20">
+      <t-button t-class="t-button " style="width: 160rpx;" size="small" bindtap="onAffirm" shape="round">转写</t-button>
+      <t-button t-class="t-button mg-20" style="width: 160rpx;" size="small" bindtap="loadAndPlayMusic" shape="round">{{isPlaying ? '暂停' : '播放'}}</t-button>
+      <t-button t-class="t-button " style="width: 160rpx;" size="small" bindtap="onAffirm" shape="round">翻译</t-button>
+    </view>
+  </view>
+  <view class="transcript-area">
+    <scroll-view scroll-y="true" class="scroll-view" scroll-into-view="{{lastItemId}}">
+      <view wx:for="{{transcriptList}}" wx:key="index" id="item-{{index}}" class="transcript-item">
+        {{item.text}}
+      </view>
+    </scroll-view>
+  </view>
+
+
+</view>

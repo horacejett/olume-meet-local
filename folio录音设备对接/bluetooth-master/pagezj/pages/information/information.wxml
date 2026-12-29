@@ -1,0 +1,43 @@
+<!--pagezj/pages/information/information.wxml-->
+
+<view class="pd-20">
+  <t-cell title="Folio" bordered t-class="t-cell-bg  cell-border-w">
+    <t-icon slot="image" name="cardmembership" size="22" color="#888888"></t-icon>
+    <text class="text-blue" slot="note" bind:tap="disconnectClick">取消连接</text>
+  </t-cell>
+
+  <t-cell title="电池电量" class="mtg-24">
+    <t-icon slot="image" name="battery" size="22" color="#888888"></t-icon>
+    <view slot="note" class="battery-wrapper mlg-10">
+      <view class="battery">
+        <view class="battery-level {{obj.batteryPercent<=20? 'low' : 'normal'}}" style="width: {{obj.batteryPercent}}%;"></view>
+      </view>
+      <view class="battery-head"></view>
+      <text class="battery-text">{{obj.batteryPercent}}%</text>
+    </view>
+  </t-cell>
+  <t-cell title="蓝牙名称" note="{{obj.deviceName}}" t-class="t-cell-bg">
+    <t-icon slot="image" name="bluetooth" size="22" color="#888888"></t-icon> 
+  </t-cell>
+  <t-cell title="固件版本" note="{{obj.version || ''}}" t-class="t-cell-bg">
+    <t-icon slot="image" name="outbox" size="22" color="#888888"></t-icon>
+
+  </t-cell>
+  <t-cell title="隐藏录音" >
+    <t-icon slot="image" name="browse-off" size="22" color="#888888"></t-icon>
+    <t-switch bindchange="handleChange" value="{{obj.ledStatus}}" slot="note" />
+  </t-cell>
+  <t-cell bordered title="空间管理" class=" cell-border-w">
+    <t-icon slot="image" name="chart-pie" size="22" color="#888888">
+    </t-icon>
+    <!-- 简易条形图 -->
+    <view slot="note" class="bar-container">
+      <view class="bar-bg">
+        <!-- 填充部分，宽度根据占比动态计算 -->
+        <view class="bar-fill" style="width: {{percent}}%;"></view>
+        <!-- 中间显示百分比 -->
+        <text class="bar-text">{{obj.totalMemoryBytes - obj.freeMemoryBytes}}/{{obj.totalMemoryBytes}}MB</text>
+      </view>
+    </view>
+  </t-cell>
+</view>

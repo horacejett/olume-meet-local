@@ -1,0 +1,41 @@
+<!--components/sel-right-popup/sel-right-popup.wxml-->
+
+<t-popup visible="{{visible}}" placement="left" bind:visible-change="onVisibleChange" >
+  <view class="pd-30">
+    <view style="height: {{navTop}}px"></view>
+
+    <view class="input-bg ptbd-30 border-ccc-dashed">
+      <t-input borderless placeholder="搜索文件" t-class="t-input-black " value="{{obj.goodsName}}" bind:change="onInputChang" />
+    </view>
+
+    <view class="flex-col fw-bold mtg-40 text-c333333 pbd-30 border-ccc-dashed">
+      来源
+      <view class="flex-row-align-center mtg-30" bind:tap="doClick" data-index="0" >
+        <t-icon name="check" size='14' color="{{daStr == '0'? '#1E90FF':'#ffffff'}}"></t-icon>
+        <text class="mlg-10 fw-normal {{daStr == '0'? 'check-css':''}}">本地</text>
+      </view>
+      <view class="flex-row-align-center mtg-30" bind:tap="doClick" data-index="1" >
+        <t-icon  name="check" size='14' color="{{daStr == '1'? '#1E90FF':'#ffffff'}}"></t-icon>
+        <text class="mlg-10 fw-normal {{daStr == '1'? 'check-css':''}}">设备</text>
+      </view>
+    </view>
+
+    <view class="flex-col fw-bold mtg-30 text-c333333  pbd-30 border-ccc-dashed">
+      排序
+      <view class="flex-row-align-center mtg-30" bind:tap="scClick" data-index="0" >
+        <t-icon name="check" size='14' color="{{scStr == '0'? '#1E90FF':'#ffffff'}}"></t-icon>
+        <text class="mlg-10 fw-normal {{scStr == '0'? 'check-css':''}}">升序</text>
+      </view>
+      <view class="flex-row-align-center mtg-30" bind:tap="scClick" data-index="1" >
+        <t-icon  name="check" size='14' color="{{scStr == '1'? '#1E90FF':'#ffffff'}}"></t-icon>
+        <text class="mlg-10 fw-normal {{scStr == '1'? 'check-css':''}}">降序</text>
+      </view>
+    </view>
+
+    <view class="flex-col fw-bold mtg-30 text-c333333  pbd-30 border-ccc-dashed" bind:tap="delClick" >
+      删除所有文件
+    </view>
+  </view>
+</t-popup>
+
+<t-date-time-picker title="{{dataTitle}}" visible="{{dateVisible}}" mode="date" value="{{end}}" format="YYYY-MM-DD" start="{{start}}" end="{{end}}" bind:cancel="onDataCancel" bind:change="onDataConfirm" />

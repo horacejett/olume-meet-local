@@ -1,0 +1,29 @@
+/* components/sel-right-popup/sel-right-popup.wxss */
+/* pageO/components/list-popup/list-popup.wxss */
+@import '../../style/details.wxss';
+@import '../../style/global.wxss';
+.item-bg{
+  text-align: center;
+  padding: 20rpx; 
+}
+
+.f-t-input-bg{ 
+  --td-input-disabled-text-color: #000000;
+  --td-input-default-text-color: #000000; 
+  --td-input-border-color: var(--td-gray-0-color);
+  --td-input-vertical-padding: 36rpx;
+  --td-input-placeholder-text-color: #cccccc;
+  --td-input-placeholder-text-font-size: 32rpx;
+  --td-input-default-text-color: #000000;
+  border: 1rpx solid #cccccc;
+}
+
+.input-bg{
+  margin: 24rpx 0rpx;
+  border: 1rpx solid #cccccc;
+  border-radius: 48rpx;
+  padding: 8rpx 24rpx;
+}  
+.check-css{
+  color: #1E90FF; 
+}

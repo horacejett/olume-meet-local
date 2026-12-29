@@ -1,0 +1,9 @@
+@import 'style/iconfont.wxss';
+
+@import 'style/details.wxss'; 
+
+@import 'style/global.wxss';
+ 
+@import 'style/theme.wxss';
+
+

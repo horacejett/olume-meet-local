@@ -1,0 +1,10 @@
+ 
+
+<!-- <view>
+  <button class="pd-30" bind:tap="audioStartClick">开启实时录音</button>
+
+  <button class="pd-30" bind:tap="audioEndClick">关闭实时录音</button>
+
+  <button class="pd-30" bind:tap="audioPalyClick">播放</button>
+</view> -->
+ 

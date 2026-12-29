@@ -1,0 +1,32 @@
+<!--pageO/components/list-popup/list-popup.wxml-->
+<t-popup visible="{{visible}}" close-on-overlay-click="{{false}}" placement="bottom">
+  <view>
+    <view class="flex-row-align-center" style="padding: 20rpx 0rpx 0rpx;">
+      <text style="padding: 30rpx; color: #fff;">取消</text>
+      <view style="text-align: center; margin: 0rpx 30rpx; flex: 1; font-weight: bold; font-size: 32rpx;"> 搜索设备中... </view>
+      <text style="padding: 30rpx;" bind:tap="onCancel">取消</text>
+    </view>
+    <view class="flex-col-center bpd-30">
+      <image src="{{url}}" mode="aspectFit" class="gif-card"></image>
+
+      <!-- <block wx:for="{{deviceList}}" wx:for-item="item">
+        <view class="flex-col-center ft-24 mtg-30">
+          <text class="ft-28 fw-bold text-black pbd-10">{{item.name}}</text>
+          <text>{{item.deviceId}}</text>
+        </view>
+      </block> -->
+      <!-- 使用swiper实现轮播效果 -->
+      <swiper wx:if="{{deviceList.length > 0}}" class="device-swiper" indicator-dots="{{true}}" indicator-color="rgba(0,0,0,0.3)" indicator-active-color="#07C160" autoplay="{{false}}" interval="5000" duration="500" circular="{{true}}" style="width: 100%; "  bindchange="onSwiperChange"        bindanimationfinish="onAnimationFinish">
+        <block wx:for="{{deviceList}}" wx:for-item="item" wx:key="deviceId">
+          <swiper-item>
+            <view class="swiper-item-content flex-col-center ft-24">
+              <text class="ft-28 fw-bold text-black pbd-10">{{item.name || '未知设备'}}</text>
+              <text class="ft-24 text-gray" style="margin-top: 10rpx;">{{item.deviceId}}</text>
+            </view>
+          </swiper-item>
+        </block> 
+      </swiper>
+      <t-button disabled="{{deviceList.length < 1}}" style="width: 80%; margin-top: 60rpx;" t-class="t-button " size="small" bindtap="onAffirm" shape="round">连 接</t-button>
+    </view>
+  </view>
+</t-popup>

@@ -1,0 +1,4 @@
+<t-empty image="/images/empty.png" t-class="bg" t-class-image="t-empty__image" description="查看缴费信息，需要先登录" style="margin-top: 80rpx;"/>
+<view style="text-align: center; margin-top: 32rpx;">
+  <text class="login-css" bind:tap="loginClick">立即登录</text>
+</view>

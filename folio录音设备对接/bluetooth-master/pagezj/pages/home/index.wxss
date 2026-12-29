@@ -1,0 +1,15 @@
+/* home/pages/home/index.wxss */
+@import '../../../style/details.wxss';
+@import '../../../style/global.wxss';
+
+
+.t-btn3{
+  width: 240rpx;
+  --td-button-default-color: #ffffff; 
+  --td-button-default-bg-color: #fa550f; 
+}
+.t-btn4{
+  width: 240rpx;
+  --td-button-default-color: #ffffff; 
+  --td-button-default-bg-color: #5fb446; 
+}

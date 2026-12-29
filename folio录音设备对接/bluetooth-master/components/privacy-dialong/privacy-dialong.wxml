@@ -1,0 +1,17 @@
+
+<t-dialog visible="{{visible}}" title="">
+  <view slot="content" class="flex-col-center">
+      <view style="text-align: center; font-size: 38rpx; font-weight: bold;color: #000000; ">用户隐私保护指引</view>
+      <view class="row font-pingfang " style="flex-wrap:wrap; color: #333333; font-size: 28rpx; line-height: 42rpx;margin-top: 32rpx;">
+        欢迎您使用智能录音小程序,在使用前，请先仔细阅读下方的用户隐私保护指引。我们将明示您在使用过程中需要用到的隐私信息。未经您的同意和法律法规的要求，我们不会主动向任何第三方提供您的个人信息。当您使用一些功能和服务时，我们可能会以弹窗方式征求您的同意。获取您允许后，从授权方获取、共享、展示其提供的信息。如您是未满18周岁的未成年人，请告知您的监护人，由监护人操作使用。
+      </view>
+      <view style="color:#68A749; padding: 40rpx 12rpx; " bind:tap="openPrivacyContract">
+        《用户隐私保护指引》
+      </view>
+      <view class="flex-col-center" style="margin: 0rpx 30rpx 24rpx; color: #fff;">
+        <t-button block t-class="btn-class" open-type="agreePrivacyAuthorization" bindagreeprivacyauthorization="handleAgreePrivacyAuthorization" disabled="{{disabled}}" size="medium" shape="round" bind:tap="onAffirm"> 已知晓 </t-button>
+
+        <view type="primary" class="btn-bg" :disabled="disabled" style="color: #666666; font-size: 32rpx;margin-top: 30rpx;text-align: center;" bind:tap="onCancel">不同意</view>
+      </view>
+  </view>
+</t-dialog>

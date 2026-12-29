@@ -1,0 +1,15 @@
+<!--pageO/components/tab-list/tab-list.wxml-->
+
+<scroll-view class="-webkit-scrollbar scroll-x {{pageType == '8' ? 'w-680':'w-460'}}" scroll-x>
+  <block wx:for="{{info}}" wx:key="index">
+    <view class="item-bg {{selIndex === index ? 'not-sel':'bot-sel'}}" bind:tap="onClick" data-index="{{ index }}">{{item}}</view>
+  </block>
+</scroll-view>
+
+<block wx:for="{{info}}" wx:key="index">
+  <view bind:tap="onClick" data-index="{{ index }}">
+    每一项样式布局
+  </view>
+  <自定义 bind:tap="onClick" data-index="{{ index }}">
+  </自定义>
+</block>

@@ -1,0 +1,104 @@
+{
+    "pages": [
+        "pages/index/index",
+        "pages/user/user",
+        "pages/login/login",
+        "pages/myInfo/myInfo",
+        "pages/about/about",
+        "pages/agreement/agreement",
+        "pages/notice/notice",
+        "pages/noticeCon/noticeCon", 
+        "pages/innerAudio/innerAudio",
+        "pages/add/add"
+    ],
+    "subpackages": [
+        {
+            "root": "pagezj",
+            "pages": [
+                "pages/home/index",
+                "pages/information/information",
+                "pages/recording/recording",
+                "pages/translates/translates",
+                "pages/transfer/transfer",
+                "pages/aicard/aicard"
+            ]
+        }
+    ],
+    "usingComponents": {
+        "t-button": "miniprogram_npm/tdesign-miniprogram/button/button",
+        "t-input": "miniprogram_npm/tdesign-miniprogram/input/input",
+        "t-tag": "miniprogram_npm/tdesign-miniprogram/tag/tag",
+        "t-search": "miniprogram_npm/tdesign-miniprogram/search/search",
+        "t-progress": "miniprogram_npm/tdesign-miniprogram/progress/progress",
+        "t-swiper": "miniprogram_npm/tdesign-miniprogram/swiper/swiper",
+        "t-swiper-nav": "miniprogram_npm/tdesign-miniprogram/swiper-nav/swiper-nav",
+        "t-row": "miniprogram_npm/tdesign-miniprogram/row/row",
+        "t-col": "miniprogram_npm/tdesign-miniprogram/col/col",
+        "t-icon": "miniprogram_npm/tdesign-miniprogram/icon/icon",
+        "t-tabs": "miniprogram_npm/tdesign-miniprogram/tabs/tabs",
+        "t-tab-panel": "miniprogram_npm/tdesign-miniprogram/tab-panel/tab-panel",
+        "t-sticky": "miniprogram_npm/tdesign-miniprogram/sticky/sticky",
+        "t-tab-bar": "miniprogram_npm/tdesign-miniprogram/tab-bar/tab-bar",
+        "t-tab-bar-item": "miniprogram_npm/tdesign-miniprogram/tab-bar-item/tab-bar-item",
+        "t-pull-down-refresh": "miniprogram_npm/tdesign-miniprogram/pull-down-refresh/pull-down-refresh",
+        "t-back-top": "miniprogram_npm/tdesign-miniprogram/back-top/back-top",
+        "t-toast": "miniprogram_npm/tdesign-miniprogram/toast/toast",
+        "t-date-time-picker": "miniprogram_npm/tdesign-miniprogram/date-time-picker/date-time-picker",
+        "t-textarea": "miniprogram_npm/tdesign-miniprogram/textarea/textarea",
+        "t-image": "miniprogram_npm/tdesign-miniprogram/image/image",
+        "t-image-viewer": "miniprogram_npm/tdesign-miniprogram/image-viewer/image-viewer",
+        "t-dialog": "miniprogram_npm/tdesign-miniprogram/dialog/dialog",
+        "t-loading": "miniprogram_npm/tdesign-miniprogram/loading/loading",
+        "t-popup": "miniprogram_npm/tdesign-miniprogram/popup/popup",
+        "t-navbar": "miniprogram_npm/tdesign-miniprogram/navbar/navbar",
+        "t-cell-group": "miniprogram_npm/tdesign-miniprogram/cell-group/cell-group",
+        "t-cell": "miniprogram_npm/tdesign-miniprogram/cell/cell",
+        "t-switch": "miniprogram_npm/tdesign-miniprogram/switch/switch",
+        "t-cascader": "miniprogram_npm/tdesign-miniprogram/cascader/cascader",
+        "t-fab": "miniprogram_npm/tdesign-miniprogram/fab/fab",
+        "t-radio": "miniprogram_npm/tdesign-miniprogram/radio/radio",
+        "t-upload": "miniprogram_npm/tdesign-miniprogram/upload/upload",
+        "t-grid": "miniprogram_npm/tdesign-miniprogram/grid/grid",
+        "t-grid-item": "miniprogram_npm/tdesign-miniprogram/grid-item/grid-item",
+        "empty": "./components/empty/index"
+    },
+    "window": {
+        "backgroundTextStyle": "light",
+        "navigationBarBackgroundColor": "#ffffff",
+        "navigationBarTextStyle": "black",
+        "navigationStyle": "custom"
+    },
+    "tabBar": {
+        "color": "#000000",
+        "selectedColor": "#e65559",
+        "borderStyle": "white",
+        "backgroundColor": "#ffffff",
+        "list": [
+            {
+                "pagePath": "pages/index/index",
+                "iconPath": "images/tab_home_nol.png",
+                "selectedIconPath": "images/tab_home_sel.png",
+                "text": "首页"
+            },
+            {
+                "pagePath": "pages/add/add",
+                "iconPath": "images/tab_message_nol.png",
+                "selectedIconPath": "images/tab_message_nol.png",
+                "text": ""
+            },
+            {
+                "pagePath": "pages/user/user",
+                "iconPath": "images/tab_user_nol.png",
+                "selectedIconPath": "images/tab_user_sel.png",
+                "text": "我的"
+            }
+        ]
+    },
+    "permission": {
+        "scope.userLocation": {
+            "desc": "你的位置信息将用于蓝牙设备扫描"
+        }
+    },
+    "sitemapLocation": "sitemap.json",
+    "__usePrivacyCheck__": true
+}

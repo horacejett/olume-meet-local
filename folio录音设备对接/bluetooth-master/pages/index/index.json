@@ -1,0 +1,11 @@
+{
+  "navigationStyle":"custom",
+  "usingComponents": {
+    "empty":"../../components/empty/index",
+    "tem-popup": "../../components/tem-popup/tem-popup", 
+    "privacy-dialong": "/components/privacy-dialong/privacy-dialong",
+    "windos-cf-dialong": "/components/windos-cf-dialong/windos-cf-dialong", 
+    "loading-popup":"/components/loading-popup/loading-popup", 
+    "sel-right-popup":"/components/sel-right-popup/sel-right-popup"
+  }
+}

@@ -1,0 +1,41 @@
+<wxs module="filterWxs" src="../../../filters/filterWxs.wxs"></wxs>
+<t-sticky id="sticky">
+  <view class="flex-row-align-center flex-justify-space bg-white pd-20">
+    <t-search class="flex-1 mrg-20" t-class="t-search" value="{{searchInfo}}" placeholder="输入商品搜索" confirm-type="done" shape="round" bind:change="searchChange" />
+    <t-button t-class="t-button" shape="round" size="small" bind:tap="queryClick">搜 索</t-button>
+  </view>
+</t-sticky>
+<!-- <t-sticky>
+  <view id="sticky" class="flex-row flex-justify-space bg-primary ft-30 text-black bg-white"  style="z-index: 999;">
+    <view class="flex-row-align-center flex-1 pd-30"  bind:tap="dataClick">
+      {{dataValue}}
+      <t-icon name="caret-down-small" size="32rpx" bind:click="onIconTap" />
+    </view>
+    <view class="flex-row-align-center flex-2 pd-30 flex-justify-right" bind:tap="dictClick">
+      {{pName}}
+      <t-icon name="caret-down-small" size="32rpx" bind:click="onIconTap" />
+    </view>
+  </view>
+</t-sticky> --> 
+<t-pull-down-refresh  value="{{baseRefresh.value}}" loadingTexts="{{['下拉刷新', '松手刷新', '正在刷新', '刷新完成']}}" bind:refresh="onPullDownRefresh" bind:scrolltolower="onScrolltolower">
+  <view class="flex-col" wx:if="{{mList.length}}">
+    <block  wx:for="{{mList}}" wx:key="index"> 
+      <list bind:bgClick="bgClick" bind:isClick="isClick"  checkState="{{checkState}}" obj="{{item}}" bind:detailsClick="detailsClick"></list>
+    </block>
+    <view wx:if="{{ mList.length > 0 && total == mList.length }}" class="flex-col-center ft-24" style="width: 100%; height:80rpx;">没有了</view>
+  </view>
+  <empty wx:else />
+  <view class="area-safe"></view>
+</t-pull-down-refresh>
+ 
+<t-date-time-picker title="选择日期" visible="{{dateVisible}}" mode="date" value="{{dataValue}}" format="YYYY-MM-DD" bindchange="onConfirm" />
+
+<list-popup info="{{proList}}" tabHPx="{{tabHPx}}" list="{{proList}}" title="请选择品类" visible="{{listVisible}}" bind:chAffirm="proAffirm"></list-popup>
+
+<!-- <windos-dialong visible="{{visible}}" info="{{dialogInfo}}" bind:chAffirm="chAffirm"></windos-dialong> -->
+
+<t-dialog t-class="t-dialog-content" visible="{{showTextAndTitle}}" content=" {{contentStr}}" title="" >
+  <view class="flex-row-center flex-1 mg-30" slot="confirm-btn">
+    <t-button t-class="{{isCheck?'t-btn4':'t-btn3'}}" size="medium" shape="round" bind:tap="closeDialog">关闭</t-button>
+  </view>
+</t-dialog>

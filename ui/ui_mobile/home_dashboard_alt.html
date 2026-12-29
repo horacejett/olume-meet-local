@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>智能会议助手 - 首页</title>
+<!-- BEGIN: Tailwind CSS CDN -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- END: Tailwind CSS CDN -->
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              light: '#f5f7ff',
+              primary: '#0b50da',
+              secondary: '#ebf0ff',
+              text: '#1a1a1a',
+              muted: '#666666',
+            }
+          }
+        }
+      }
+    }
+  </script>
+<style data-purpose="custom-shadows">
+    .card-shadow {
+      box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.05), 0 4px 10px -5px rgba(0, 0, 0, 0.03);
+    }
+    .bottom-nav-shadow {
+      box-shadow: 0 -4px 20px -2px rgba(0, 0, 0, 0.05);
+    }
+  </style>
+</head>
+<body class="bg-brand-light font-sans text-brand-text flex justify-center min-h-screen">
+<!-- Mobile Container Emulator -->
+<main class="w-full max-w-md bg-white min-h-screen flex flex-col relative overflow-hidden shadow-2xl">
+<!-- BEGIN: Header -->
+<header class="pt-8 px-6 flex justify-between items-center" data-purpose="app-header">
+<h1 class="text-xl font-bold text-slate-800">智能会议助手</h1>
+<div class="w-10 h-10 rounded-full border border-gray-100 flex items-center justify-center bg-white shadow-sm cursor-pointer">
+<svg class="h-5 w-5 text-brand-primary" fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+</header>
+<!-- END: Header -->
+<!-- BEGIN: Hero Section -->
+<section class="px-6 pt-10 pb-6" data-purpose="hero-section">
+<h2 class="text-3xl font-extrabold mb-3">欢迎使用</h2>
+<p class="text-brand-muted text-sm leading-relaxed max-w-[85%]">
+        基于离线AI处理技术，全面保障政企数据资产安全。
+      </p>
+</section>
+<!-- END: Hero Section -->
+<!-- BEGIN: Action Cards Scroll Area -->
+<section class="flex-1 px-6 pb-24 overflow-y-auto space-y-6" data-purpose="features-list">
+<!-- Card 1: Real-time Record -->
+<article class="bg-white rounded-3xl p-6 card-shadow border border-gray-50 relative group" data-purpose="feature-card">
+<div class="flex justify-between items-start mb-6">
+<div class="w-14 h-14 rounded-2xl bg-brand-secondary flex items-center justify-center">
+<svg class="h-7 w-7 text-brand-primary" fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<span class="bg-indigo-50 text-brand-primary text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">实时</span>
+</div>
+<h3 class="text-xl font-bold mb-3">开启实时会议记录</h3>
+<p class="text-brand-muted text-sm mb-8 leading-relaxed">
+          会议进行中自动转写，智能提取核心议题，实现边说边记。
+        </p>
+<button class="w-full bg-brand-primary text-white py-4 rounded-2xl font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform" onclick="window.location.href='create_realtime_meeting.html'">
+          开启记录
+          <svg class="h-5 w-5" fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M14 5l7 7m0 0l-7 7m7-7H3" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</button>
+</article>
+<!-- Card 2: Upload Audio/Video -->
+<article class="bg-white rounded-3xl p-6 card-shadow border border-gray-50 relative" data-purpose="feature-card">
+<div class="flex justify-between items-start mb-6">
+<div class="w-14 h-14 rounded-2xl bg-brand-secondary flex items-center justify-center">
+<svg class="h-7 w-7 text-brand-primary" fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<span class="bg-blue-50 text-blue-500 text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">离线</span>
+</div>
+<h3 class="text-xl font-bold mb-3">上传本地音视频</h3>
+<p class="text-brand-muted text-sm mb-8 leading-relaxed">
+          一键导入存量文件，本地引擎自动提取摘要，安全高效。
+        </p>
+<button class="w-full bg-brand-primary text-white py-4 rounded-2xl font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform" onclick="window.location.href='import_local_media.html'">
+          上传文件
+          <svg class="h-5 w-5" fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</button>
+</article>
+</section>
+<!-- END: Action Cards Scroll Area -->
+<!-- BEGIN: Tab Bar Navigation -->
+<nav class="absolute bottom-0 left-0 right-0 bg-white/90 backdrop-blur-md border-t border-gray-50 flex justify-around items-center pt-3 pb-8 bottom-nav-shadow" data-purpose="bottom-navigation">
+<!-- Home Tab -->
+<a class="flex flex-col items-center gap-1 group" href="home_dashboard.html">
+<div class="text-brand-primary">
+<svg class="h-6 w-6" fill="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a2 2 0 002 2h2a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1h2a2 2 0 002-2v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z"></path>
+</svg>
+</div>
+<span class="text-[10px] font-bold text-brand-primary">首页</span>
+</a>
+<!-- Meeting List Tab -->
+<a class="flex flex-col items-center gap-1 group" href="meeting_list.html">
+<div class="text-gray-400 group-hover:text-brand-primary transition-colors">
+<svg class="h-6 w-6" fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<span class="text-[10px] font-medium text-gray-400 group-hover:text-brand-primary transition-colors">会议列表</span>
+</a>
+<!-- System Status Tab -->
+<a class="flex flex-col items-center gap-1 group" href="home_dashboard_alt.html">
+<div class="text-gray-400 group-hover:text-brand-primary transition-colors">
+<svg class="h-6 w-6" fill="none" stroke="currentColor" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<path d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<span class="text-[10px] font-medium text-gray-400 group-hover:text-brand-primary transition-colors">系统状态</span>
+</a>
+</nav>
+<!-- END: Tab Bar Navigation -->
+</main>
+</body></html>

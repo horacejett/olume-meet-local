@@ -1,0 +1,26 @@
+/* pageO/components/list-popup/list-popup.wxss */
+@import '../../style/global.wxss';
+@import '../../style/details.wxss';
+
+.item-bg{
+  text-align: center;
+  padding: 20rpx;
+}
+/* 在对应的WXSS文件中 */
+.gif-card {
+  width: 150rpx;
+  height: 200rpx;  
+}
+
+/* swiper容器样式 */
+.device-swiper {
+  width: 100%; 
+  overflow: hidden; 
+}
+
+/* 每个轮播项的样式 */
+.swiper-item-content {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+}

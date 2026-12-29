@@ -1,0 +1,25 @@
+[Unit]
+Description=AI Recording 会议助手 (start.sh)
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+@USER_DIRECTIVES@
+WorkingDirectory=@PROJECT_ROOT@
+Environment=HOME=@SERVICE_HOME@
+Environment=PATH=@SERVICE_PATH@
+ExecStart=/usr/bin/bash @PROJECT_ROOT@/start.sh
+Restart=on-failure
+RestartSec=30
+# 模型预热可能超过 90s，禁用启动超时
+TimeoutStartSec=0
+TimeoutStopSec=120
+KillMode=mixed
+KillSignal=SIGTERM
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=airecording
+
+[Install]
+WantedBy=@WANTED_BY@

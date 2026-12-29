@@ -1,0 +1,59 @@
+{
+  "meeting_id": 158,
+  "title_hint": "煤矿班前会录音",
+  "description": "基于本地库中 UPLOAD 会议 id=158 的转录与纪要编写的黄金问答；用于评测 QA 检索上下文是否覆盖要点（可选再调用 summary_server 测生成准确率）。",
+  "cases": [
+    {
+      "id": "rpm-limit",
+      "question": "今天咱们班掘进进度最多允许多少？为什么不能贪多？",
+      "history": [],
+      "must_contain_any": ["六米", "6米", "最多六米", "六米以内"],
+      "notes": "转录明确『最多六米』及渗水风险"
+    },
+    {
+      "id": "belt-owner",
+      "question": "谁负责皮带运输？需要注意什么？",
+      "history": [],
+      "must_contain_any": ["刘海涛", "皮带"],
+      "notes": "seg4 分工"
+    },
+    {
+      "id": "ventilation",
+      "question": "通风防尘这块会上提了哪些具体要求？",
+      "history": [],
+      "must_contain_any": ["湿式打眼", "喷雾", "口罩"],
+      "notes": "seg2"
+    },
+    {
+      "id": "risk-water",
+      "question": "绝境头前方水文地质上发现了什么问题？今天的主要任务是什么？",
+      "history": [],
+      "must_contain_any": ["渗水", "超前支护"],
+      "notes": "seg3"
+    },
+    {
+      "id": "electric-rule",
+      "question": "渗水区域对电气设备有什么硬性规定？",
+      "history": [],
+      "must_contain_any": ["带电检修", "防爆"],
+      "notes": "纪要决策与转录"
+    },
+    {
+      "id": "followup-second-todo",
+      "question": "那第二条待办具体是谁牵头？",
+      "history": [
+        {"role": "user", "text": "刚才纪要说有几条待办？"},
+        {"role": "assistant", "text": "两条：一是绝镜头打眼防跑，张建国和李明辉；二是支护架棚，王志强和赵卫东。"}
+      ],
+      "must_contain_any": ["王志强", "赵卫东", "支护"],
+      "notes": "多轮：『第二条』应对齐支护任务"
+    },
+    {
+      "id": "roll-call-count",
+      "question": "点名点到哪些人？大概多少人到齐？",
+      "history": [],
+      "must_contain_any": ["张建国", "七人", "到齐"],
+      "notes": "seg0"
+    }
+  ]
+}

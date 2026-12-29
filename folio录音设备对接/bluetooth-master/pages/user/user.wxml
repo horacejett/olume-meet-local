@@ -1,0 +1,42 @@
+<!--pageO/components/home/page2/index.wxml-->
+<wxs module="filterWxs" src="../../filters/filterWxs.wxs"></wxs>
+
+<view class="page-bg">
+  <view class="flex-col mine-head">
+    <t-navbar t-class="custom-navbar td-navbar-color" title-max-length="20" title="我的">
+    </t-navbar>
+    <!-- 未登录 -->
+    <block>
+      <view class="flex-row" style="padding: 40rpx; align-items: center;">
+        <view class="flex-col ft-38 fw-bold flex-1">
+          <text wx:if="{{!hsaLogin}}" bind:tap="onLoginClick">{{'点击登录'}}</text>
+          <view wx:else class="flex-row-align-center ">
+            <button class="avatar-wrapper" open-type="chooseAvatar" bind:chooseavatar="onChooseAvatar">
+              <image src="{{avatarUrl || '../../images/head.png'}}" style="width: 120rpx; height: 120rpx;" />
+            </button>
+           
+            <text class="mlg-15">{{nickName}}</text>
+          </view>
+        </view>
+      </view>
+  </block>
+  <!-- 
+    <view style="padding: 30rpx 40rpx 0rpx; font-size: 34rpx;font-weight: bold;color: #272727;">我的服务</view>
+    <t-grid class="block" column="{{4}}" t-class="t-class-grid">
+      <t-grid-item wx:for="{{gridData}}" wx:for-item="item" wx:for-index="index" wx:key="index" t-class-text="t-class-text" text="{{item.title}}" data-type="{{item.type}}" bind:click="onClickGrid">
+        <t-badge count="0" offset="{{ [2, -2] }}">
+          <image Slot="image" style="width: 60rpx; height: 60rpx;" src="{{item.icon}}"></image>
+        </t-badge>
+      </t-grid-item>
+    </t-grid> -->
+</view>
+
+<t-cell-group class="mr-30 ml-30" t-class="cell-class">
+  <t-cell wx:for="{{menuData}}" wx:for-item="item" wx:for-index="index" wx:key="index" title="{{item.title}}" leftIcon="{{item.icon}}" arrow="{{item.arrow}}" note="{{item.tit}}" bordered="{{item.bordered}}" data-type="{{item.type}}" disabled="{{item.disabled}}" bind:click="onClickCell" t-class="icon-color"></t-cell>
+  <!-- <t-cell title="单行标题" leftIcon="service"  bind:click="onClickCell" hover arrow  t-class="icon-color"/> -->
+</t-cell-group>
+</view> 
+
+<windos-input-dialong visible="{{inputInfo}}" title="请输入支付密码" type="number" password bind:chAffirm="onPayChange"></windos-input-dialong>
+ 
+<windos-cf-dialong info="{{dialogInfo}}" visible="{{visible}}" bind:chAffirm="onDialogChange"></windos-cf-dialong>

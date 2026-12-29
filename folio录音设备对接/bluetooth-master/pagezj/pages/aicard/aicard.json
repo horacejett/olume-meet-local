@@ -1,0 +1,9 @@
+{
+  "navigationBarTitleText": "AI名片",
+  "backgroundTextStyle": "light",  
+  "navigationStyle": "default",
+  "enablePullDownRefresh": false,
+  "disableScroll": true,
+  "usingComponents": { 
+  }
+}
