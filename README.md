@@ -4,7 +4,7 @@
 
 本仓库以 [keepreal-kaka/airecording](https://gitee.com/keepreal-kaka/airecording/tree/6e8ebbcd0872507677627a2c2d1275097cacda34) 的 `master` 提交 `6e8ebbcd0872507677627a2c2d1275097cacda34` 为起点。上游历史中有会议录音和凭据，因此从清理后的源码快照开始独立迭代，未导入原始历史、录音、会议原件和运行数据库。
 
-**本地版支持一键启动。** 新机器先完成[环境初始化](#快速启动)和模型准备，之后在仓库根目录执行 `./start.sh`。量化 Qwen ASR 由外部独立部署。
+**新机首次安装用 [./install.sh](#新机一键安装)，以后启动用 [./start.sh](#一键启动)。** 量化 Qwen ASR 由外部独立部署。
 
 ## 录音与转写
 
@@ -47,7 +47,27 @@ olume-meet-local/
 
 ## 快速启动
 
+### 新机一键安装
+
+面向 Ubuntu / Debian、NVIDIA GPU 和 Python 3.10 以上环境，建议 Python 3.11。先装好显卡驱动，确认 `nvidia-smi -L` 能列出显卡。以日常运行会议系统的账号执行，缺少系统包时安装器会调用 sudo。请预留下载模型和两套 PyTorch 环境所需的磁盘空间。
+
+```bash
+git clone --branch feat/record-only-volcengine-asr --single-branch https://github.com/horacejett/olume-meet-local.git
+cd olume-meet-local
+./install.sh
+```
+
+已经拉过这个分支时，进入仓库直接执行最后一行。安装完成后核对 `server/.env` 中的外部转写设置，再运行 `./start.sh`。安装器不启动常驻服务，也不安装显卡驱动、vLLM、原版 Qwen ASR 或可选 ForcedAligner。
+
+- **外部量化 ASR**。首次运行前可设置环境变量 `QWEN_ASR_ENDPOINT_FOR_OFFLINE`、`QWEN_ASR_MODEL_NAME`、`QWEN_ASR_API_STYLE` 和按需提供的 `QWEN_ASR_API_KEY`、`QWEN_ASR_HEALTH_ENDPOINT`。首次新建的 `server/.env` 会保存这些值。未指定时采用示例地址和模型名，实际服务可能不同。安装不请求外部 ASR。服务部署后可用 `server/venv/bin/python server/scripts/check_recognition.py --probe-qwen` 单独验证。
+- **安装范围**。安装系统包、FFmpeg、后端和网页依赖，分别创建 `server/venv` 与 `server/venv_summary`。系统 Node.js 版本不足时使用项目目录下的 Node.js 22。安装器根据[官方版本组合](https://pytorch.org/get-started/previous-versions/#v280)固定 PyTorch、torchvision 和 torchaudio 版本。可用 `TORCH_INDEX_URL` 指向匹配驱动的 PyTorch 软件源，例如 `https://download.pytorch.org/whl/cu126`。在两套环境中分别检测 CUDA。
+- **模型**。准备本地 FunASR、VAD、标点、说话人分离和声纹模型。允许实时转写时也准备流式模型。按 `SUMMARY_MODEL` 下载纪要模型，默认 Qwen3.5-4B。校验权重分片和分词器后再次离线核对缓存。下载时仅对安装子进程临时允许联网，保留运行时离线配置。默认使用 `server/.env.example` 所列的下载源，可在安装前设置 `HF_ENDPOINT` 或编辑已有配置。
+- **重试和检查**。首次初始化生成两份独立随机密钥，`server/.env` 权限为 600。重跑前先正常停止应用和模型。安装器保留已有配置、数据库、录音和模型缓存，重新安装网页锁文件中的依赖。若已有配置的密钥为空，先按提示补齐。运行 `./install.sh --check` 只检查已安装的依赖、显卡、配置和纪要缓存，不下载或启动服务。FunASR 全组件和真实推理仍需安装或启动时验证。
+- **可选参数**。`--skip-system` 跳过 apt，适用于管理员已准备好系统依赖的机器。`--no-client` 跳过网页端，检查和启动也要带上相同参数。安装器不处理 B 端管理后台或小程序打包。
+
 ### 本机开发
+
+以下为手工初始化方式。完成一键安装后可直接跳到[一键启动](#一键启动)。
 
 在仓库根目录初始化。以下命令仅在 `server/.env` 不存在时生成独立的本机密钥。录音默认保存在本地，会议数据存储在 SQLite 中。
 
@@ -86,7 +106,7 @@ PY
 | 已有独立模型时启动应用 | `./start-app.sh`、`./start.sh app` 或 `./start.sh --no-models` |
 | 仅网关和后端 | `./start-app.sh --no-client` |
 
-**停止和异常重启**。正常退出按 Ctrl+C。异常退出后，在原目录用原账号重新执行相同命令。应用层和模型层各有一把进程锁。脚本确认相应启动器已退出后，会核对系统用户、项目目录、进程组和启动标记，回收遗留进程后再检查端口。保留 `server/.run/`，锁文件存在不代表程序在运行。重复启动、其他程序占用端口或归属无法核实，脚本会保留现有进程并提示冲突。不得按端口批量结束进程。若模型在会议期间退出，请先保存录音，再查日志并重启。
+**停止和异常重启**。正常退出按 Ctrl+C。异常退出后，在原目录用原账号重新执行相同命令。应用层和模型层各有一把进程锁。脚本确认相应启动器已退出后，会核对系统用户、项目目录、进程组和启动标记，回收遗留进程后再检查端口。保留 `server/.run/`，锁文件存在不代表程序在运行。重复启动、其他程序占用端口或归属无法核实，脚本会保留现有进程并提示冲突。若模型在会议期间退出，请先保存录音，再查日志并重启。
 
 **分进程调试**。以下命令可分别在三个终端运行。不要与一键启动重复运行同一服务。
 

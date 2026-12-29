@@ -22,12 +22,27 @@ def resolve_funasr_model_id(value: str | None) -> str:
     }
     return aliases.get(model_id, model_id)
 
+def meeting_model():
+    """Use the exact runtime choices, but never accept a degraded diarizer on install."""
+    from model_services.funasr_server import _get_model, _get_speaker_embedding_model
+    model = _get_model()
+    for field in ("vad_model", "punc_model", "spk_model"):
+        if getattr(model, field, None) is None:
+            raise RuntimeError(f"FunASR 缺少 {field}，请检查模型缓存和依赖")
+    _get_speaker_embedding_model()
+    return model
+
+
 def main():
-    model_id = resolve_funasr_model_id(os.environ.get("FUNASR_MODEL_ID"))
-    print(f"正在加载 FunASR 并下载 {model_id}（首次较慢）...")
     try:
-        from funasr import AutoModel
-        model = AutoModel(model=model_id, device="cpu", disable_update=True)
+        if "--meeting" in sys.argv:
+            print("准备 FunASR 离线识别、VAD、标点、说话人分离和声纹模型……")
+            model = meeting_model()
+        else:
+            from funasr import AutoModel
+            model_id = resolve_funasr_model_id(os.environ.get("FUNASR_MODEL_ID"))
+            print(f"正在加载 FunASR 并下载 {model_id}（首次较慢）...")
+            model = AutoModel(model=model_id, device="cpu", disable_update=True)
         print("模型加载成功。")
         # 简单推理校验
         import tempfile
@@ -40,7 +55,7 @@ def main():
                 wav.setsampwidth(2)
                 wav.setframerate(16000)
                 wav.writeframes(b"\x00\x00" * 1600)
-            out = model.generate(input=wav_path, batch_size_s=10)
+            model.generate(input=wav_path, batch_size_s=10)
             print("推理校验通过。")
         finally:
             if os.path.isfile(wav_path):

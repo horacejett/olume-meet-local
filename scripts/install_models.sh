@@ -78,8 +78,15 @@ model_cache_exists() {
 # --summary-python PY       指定创建会议总结独立虚拟环境的 Python（默认 python3）
 AUTO_DOWNLOAD=0
 SPLIT_SUMMARY_VENV=0
+EXTERNAL_QWEN=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --external-qwen)
+      # install.sh owns download and verification, using server/.env.
+      EXTERNAL_QWEN=1
+      SPLIT_SUMMARY_VENV=1
+      shift
+      ;;
     --download-models)
       AUTO_DOWNLOAD=1
       shift
@@ -148,7 +155,15 @@ if [[ "${SPLIT_SUMMARY_VENV}" -eq 1 ]]; then
   echo "启用分离模式：ASR/FunASR 与 Summary(transformers) 使用不同虚拟环境"
   echo "安装 ASR/FunASR 依赖到主虚拟环境 ..."
   # Match requirements-models.txt. ERes2Net loads modelscope.pipelines on /health.
-  "$PIP" install "qwen-asr[vllm]>=0.0.6" "funasr[all]>=1.0.0" "modelscope[framework]" soundfile
+  if [[ "$EXTERNAL_QWEN" -eq 1 ]]; then
+    constraints="$SERVER_DIR/constraints-gpu.txt"
+    torch_install=(install -c "$constraints")
+    if [[ -n "${TORCH_INDEX_URL:-}" ]]; then torch_install+=(--index-url "$TORCH_INDEX_URL"); fi
+    "$PIP" "${torch_install[@]}" torch torchaudio torchvision
+    "$PIP" install -c "$constraints" "funasr[all]>=1.0.0" "modelscope[framework]" soundfile
+  else
+    "$PIP" install "qwen-asr[vllm]>=0.0.6" "funasr[all]>=1.0.0" "modelscope[framework]" soundfile
+  fi
 else
   echo "安装模型相关依赖 (requirements-models.txt) ..."
   "${PIP}" install -r "${SERVER_DIR}/requirements-models.txt"
@@ -156,7 +171,7 @@ fi
 
 if [[ "${SPLIT_SUMMARY_VENV}" -eq 1 ]]; then
   echo ""
-  if [[ ! -d "${SUMMARY_VENV}" ]]; then
+  if [[ ! -x "${SUMMARY_VENV}/bin/python" ]]; then
     echo "创建 Summary 独立虚拟环境: ${SUMMARY_VENV}"
     "${SUMMARY_PYTHON_BIN}" -m venv "${SUMMARY_VENV}"
   fi
@@ -166,7 +181,12 @@ if [[ "${SPLIT_SUMMARY_VENV}" -eq 1 ]]; then
 
   echo "安装 Summary(transformers) 依赖到独立虚拟环境 ..."
   "${SUMMARY_PIP}" install -U pip wheel setuptools
-  "${SUMMARY_PIP}" install -U "${SUMMARY_TRANSFORMERS_SPEC}" "${SUMMARY_TORCH_SPEC}" "${SUMMARY_SERVER_FLASK_SPEC}" accelerate bitsandbytes
+  if [[ "$EXTERNAL_QWEN" -eq 1 ]]; then
+    "${SUMMARY_PIP}" "${torch_install[@]}" "${SUMMARY_TORCH_SPEC}"
+    "${SUMMARY_PIP}" install -c "$constraints" "${SUMMARY_TRANSFORMERS_SPEC}" "${SUMMARY_SERVER_FLASK_SPEC}" accelerate bitsandbytes
+  else
+    "${SUMMARY_PIP}" install -U "${SUMMARY_TRANSFORMERS_SPEC}" "${SUMMARY_TORCH_SPEC}" "${SUMMARY_SERVER_FLASK_SPEC}" accelerate bitsandbytes
+  fi
   if ! "${SUMMARY_PIP}" check; then
     echo ""
     echo "Summary 独立环境依赖存在冲突。"
@@ -192,6 +212,10 @@ PY
   echo "请在 server/.env 中配置："
   echo "  SUMMARY_MODEL=${SUMMARY_MODEL_ID}"
   echo "  SUMMARY_SERVER_PYTHON=${SUMMARY_PYTHON}"
+fi
+
+if [[ "$EXTERNAL_QWEN" -eq 1 ]]; then
+  exit 0
 fi
 
 MODELSCOPE_CACHE="${MODELSCOPE_CACHE:-$HOME/.cache/modelscope}"

@@ -2,6 +2,7 @@
 # Shared foreground entry point for the app, models and systemd wrappers.
 set -euo pipefail
 cd "$(dirname "$0")/server"
+export PATH="$PWD/.tools/node_modules/.bin:$PATH"
 python_bin="$PWD/venv/bin/python"
 if [[ ! -x "$python_bin" ]]; then
   case "${1:-}" in

@@ -64,6 +64,7 @@ dist-ssr
 *.sw?
 server/logs/*
 /server/.run/
+/server/.tools/
 scripts/setup_python_dev_headers.sh
 scripts/triton_build_env.sh
 server/.env_prod

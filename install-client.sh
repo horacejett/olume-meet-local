@@ -17,5 +17,9 @@ if ! command -v npm &>/dev/null; then
 fi
 
 echo "使用 Node: $(node -v) 与 npm: $(npm -v)"
-npm install
+if [[ "${1:-}" == "--locked" ]]; then
+  npm ci --include=dev --no-audit --no-fund
+else
+  npm install
+fi
 echo "Client 依赖安装完成。可运行: cd client && npm run dev"
