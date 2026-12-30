@@ -203,7 +203,12 @@ class HttpSummaryProvider(SummaryProvider):
         if not _summary_has_content(all_summary):
             quality_issues = quality.get("issues") if isinstance(quality.get("issues"), list) else []
             detail = ", ".join(str(item) for item in quality_issues) or "empty_final_summary"
-            raise RuntimeError(f"会议总结需要人工核查: {detail}")
+            explanations = {
+                "no_valid_evidence": "逐字稿中没有可归纳的有效发言内容（录音可能为静音、噪声或无清晰人声）",
+                "empty_final_summary": "模型未生成有效的纪要结论或事项",
+            }
+            friendly = "；".join(explanations.get(str(item), str(item)) for item in quality_issues) if quality_issues else explanations["empty_final_summary"]
+            raise RuntimeError(f"会议总结需要人工核查：{friendly}（{detail}）")
         if quality.get("status") and quality.get("status") != "passed":
             logger.warning(
                 "总结质量门禁为 %s，issues=%s；因已有可用内容仍继续保存",

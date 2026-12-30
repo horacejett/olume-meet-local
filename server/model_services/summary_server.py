@@ -7,6 +7,9 @@ import os
 import re
 import sys
 import threading
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
@@ -17,6 +20,7 @@ if str(SERVER_DIR) not in sys.path:
 
 from flask import Flask, jsonify, request as flask_request
 from services.meeting_summary_module import MeetingSummaryModule, SummaryOutcome, SummaryRequest
+from services import runtime_settings
 
 app = Flask(__name__)
 
@@ -533,6 +537,124 @@ def _summary_has_body(obj: dict | None) -> bool:
     return False
 
 
+def _inference_backend() -> str:
+    raw = (os.getenv("SUMMARY_INFERENCE_BACKEND") or "local").strip().lower()
+    if raw in ("", "local", "transformers"):
+        return "local"
+    if raw in ("openai", "vllm", "remote"):
+        return "openai"
+    raise ValueError(f"不支持的 SUMMARY_INFERENCE_BACKEND 配置: {raw!r}")
+
+
+def _is_remote_backend() -> bool:
+    return runtime_settings.effective_summary_http_config() is not None
+
+
+def _openai_base_url() -> str:
+    http_config = runtime_settings.effective_summary_http_config()
+    configured_base = (
+        http_config[0]
+        if http_config
+        else (os.getenv("SUMMARY_OPENAI_BASE_URL") or "http://127.0.0.1:8000/v1")
+    )
+    base = (configured_base or "http://127.0.0.1:8000/v1").strip().rstrip("/")
+    suffix = "/chat/completions"
+    if base.endswith(suffix):
+        base = base[: -len(suffix)].rstrip("/")
+    if not base.endswith("/v1"):
+        base = f"{base}/v1"
+    return base
+
+
+def _openai_chat_url() -> str:
+    return f"{_openai_base_url()}/chat/completions"
+
+
+def _openai_model() -> str:
+    http_config = runtime_settings.effective_summary_http_config()
+    model = http_config[1] if http_config else (os.getenv("SUMMARY_OPENAI_MODEL") or "qwen3.5-4b-awq")
+    return (model or "qwen3.5-4b-awq").strip()
+
+
+def _remote_openai_chat(
+    messages: list[dict],
+    *,
+    max_tokens: int,
+    temperature: float,
+    top_p: float,
+    enable_thinking: bool,
+    timeout: float,
+    api_key: str | None = None,
+) -> str:
+    url = _openai_chat_url()
+    payload = {
+        "model": _openai_model(),
+        "messages": messages,
+        "max_tokens": int(max_tokens),
+        "temperature": float(temperature),
+        "top_p": float(top_p),
+        "chat_template_kwargs": {"enable_thinking": bool(enable_thinking)},
+    }
+    headers = {"Content-Type": "application/json"}
+    if api_key is None:
+        http_config = runtime_settings.effective_summary_http_config()
+        api_key = (
+            http_config[2]
+            if http_config
+            else (os.getenv("SUMMARY_OPENAI_API_KEY") or "")
+        )
+    api_key = (api_key or "").strip()
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    last_error: Exception | None = None
+    for attempt in range(2):
+        req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=float(timeout)) as resp:
+                raw_body = resp.read()
+            data = json.loads(raw_body.decode("utf-8"))
+            content = data["choices"][0]["message"]["content"]
+            if not isinstance(content, str) or not content.strip():
+                raise RuntimeError("远端推理返回内容为空或格式无效")
+            return _strip_thinking(content).strip()
+        except urllib.error.HTTPError as e:
+            err_text = ""
+            try:
+                err_body = e.read().decode("utf-8", errors="replace")
+                err_json = json.loads(err_body)
+                err_obj = err_json.get("error")
+                err_text = str(err_obj.get("message") if isinstance(err_obj, dict) else err_obj or err_body)
+            except Exception:
+                err_text = str(e.reason or "")
+            if api_key:
+                err_text = err_text.replace(api_key, "***")
+            err_text = " ".join(err_text.split())[:200]
+            err = RuntimeError(f"远端推理服务返回 HTTP {e.code}: {err_text}")
+            last_error = err
+            if 500 <= e.code < 600 and attempt == 0:
+                logger.warning("远端推理服务 HTTP %d，准备重试一次", e.code)
+                time.sleep(0.5)
+                continue
+            raise err from e
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            reason = getattr(e, "reason", e)
+            err_text = str(reason)
+            if api_key:
+                err_text = err_text.replace(api_key, "***")
+            last_error = RuntimeError(f"远端推理服务连接失败或超时: {err_text[:200]}")
+            if attempt == 0:
+                logger.warning("远端推理请求超时或连接异常（%s），准备重试一次", type(e).__name__)
+                time.sleep(0.5)
+                continue
+            raise last_error from e
+        except (KeyError, IndexError, TypeError, ValueError) as e:
+            raise RuntimeError(f"解析远端推理响应失败: {e}") from e
+
+    raise last_error or RuntimeError("远端推理请求失败")
+
+
 def _call_transformers(
     prompt: str,
     timeout: int = 60,
@@ -556,6 +678,34 @@ def _call_transformers(
     system_prompt:
         覆写默认的 ``SUMMARY_SYSTEM`` system 提示词。
     """
+    if _is_remote_backend():
+        if enable_thinking is None:
+            enable_thinking = _env_flag("SUMMARY_ENABLE_THINKING", True)
+        if enable_thinking:
+            default_max_tokens = int(os.getenv("SUMMARY_THINKING_MAX_NEW_TOKENS", "8192"))
+            temperature = float(os.getenv("SUMMARY_THINKING_TEMPERATURE", "0.6"))
+            top_p = float(os.getenv("SUMMARY_THINKING_TOP_P", "0.95"))
+        else:
+            default_max_tokens = int(os.getenv("SUMMARY_TRANSFORMERS_MAX_NEW_TOKENS", "1024"))
+            temperature = float(os.getenv("SUMMARY_TRANSFORMERS_TEMPERATURE", "0.3"))
+            top_p = float(os.getenv("SUMMARY_TRANSFORMERS_TOP_P", "0.9"))
+        max_new_tokens = (
+            max_new_tokens_override if max_new_tokens_override is not None else default_max_tokens
+        )
+        do_sample = temperature > 0
+        messages = [
+            {"role": "system", "content": system_prompt or SUMMARY_SYSTEM},
+            {"role": "user", "content": prompt},
+        ]
+        return _remote_openai_chat(
+            messages,
+            max_tokens=max_new_tokens,
+            temperature=temperature if do_sample else 1.0,
+            top_p=top_p if do_sample else 1.0,
+            enable_thinking=enable_thinking,
+            timeout=float(timeout),
+        )
+
     del timeout
     model, tokenizer = _get_tf_components()
 
@@ -2208,6 +2358,22 @@ def asr_correct():
 
 def _call_transformers_with_system(system_prompt: str, user_prompt: str, *, max_new_tokens: int) -> str:
     """与 _call_transformers 类似，但接受自定义 system prompt 与更小的 max_new_tokens。"""
+    if _is_remote_backend():
+        temperature = float(os.getenv("ASR_CORRECT_TEMPERATURE", "0.1"))
+        top_p = float(os.getenv("ASR_CORRECT_TOP_P", "0.85"))
+        do_sample = temperature > 0
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ]
+        return _remote_openai_chat(
+            messages,
+            max_tokens=max_new_tokens,
+            temperature=temperature if do_sample else 1.0,
+            top_p=top_p if do_sample else 1.0,
+            enable_thinking=False,
+            timeout=float(os.getenv("ASR_CORRECT_TIMEOUT_SEC", "60")),
+        )
     model, tokenizer = _get_tf_components()
     try:
         import torch
@@ -2311,6 +2477,10 @@ def _get_gpu_info() -> dict:
 @app.route("/gpu_info", methods=["GET"])
 def gpu_info():
     """返回模型占用的 GPU 显存信息（模型未加载时可能为空）。"""
+    if _is_remote_backend():
+        info = _get_gpu_info()
+        info.update({"mode": "remote", "model": _openai_model(), "base_url": _openai_base_url()})
+        return jsonify({"status": "ok", "gpu": info})
     try:
         _get_tf_components()  # 确保模型已加载
     except Exception as e:
@@ -2318,12 +2488,22 @@ def gpu_info():
     return jsonify({"status": "ok", "gpu": _get_gpu_info()})
 
 
-if __name__ == "__main__":
-    port = int(os.getenv("SUMMARY_SERVER_PORT", "8001"))
-    host = os.getenv("SUMMARY_SERVER_HOST", "0.0.0.0")
+def _preload_on_startup() -> None:
+    if _is_remote_backend():
+        logger.info(
+            "总结服务使用 HTTP OpenAI/vLLM 推理接口: base_url=%s model=%s（跳过本地模型预加载）",
+            _openai_base_url(), _openai_model(),
+        )
+        return
     # 启动时预加载模型（与 Qwen3-ASR / FunASR 一致），加载完成后再监听端口
     if os.getenv("SUMMARY_PRELOAD", "1").strip().lower() not in ("0", "false", "no"):
         logger.info("正在预加载总结模型（加载完成后再启动 HTTP 服务）...")
         _get_tf_components()
         logger.info("总结模型预加载完成")
+
+
+if __name__ == "__main__":
+    port = int(os.getenv("SUMMARY_SERVER_PORT", "8001"))
+    host = os.getenv("SUMMARY_SERVER_HOST", "0.0.0.0")
+    _preload_on_startup()
     app.run(host=host, port=port, debug=False, use_reloader=False)

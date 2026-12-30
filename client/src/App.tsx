@@ -9,6 +9,8 @@ import InterruptedPage from './pages/InterruptedPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import VoiceprintPage from './pages/VoiceprintPage'
+import SystemSettingsPage from './pages/SystemSettingsPage'
+import BrandProvider from './components/BrandContext'
 import { authApi, isRecordingPath } from './services/api'
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -46,7 +48,8 @@ function RequireAuth({ children }: { children: ReactNode }) {
 
 function App() {
   return (
-    <Routes>
+    <BrandProvider>
+      <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route
@@ -105,8 +108,17 @@ function App() {
           </RequireAuth>
         )}
       />
+      <Route
+        path="/settings"
+        element={(
+          <RequireAuth>
+            <SystemSettingsPage />
+          </RequireAuth>
+        )}
+      />
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+      </Routes>
+    </BrandProvider>
   )
 }
 

@@ -17,6 +17,9 @@ import {
   exportMindMap,
 } from '../utils/exportUtils'
 import ExportPreviewModal from '../components/ExportPreview'
+import SettingsMenu from '../components/SettingsMenu'
+import BrandLogo from '../components/BrandLogo'
+import { useBrand } from '../hooks/useBrand'
 
 function listToText(list: string[]) {
   return (list || []).join('\n')
@@ -76,7 +79,8 @@ const QA_QUICK_PROMPTS = [
 ]
 
 export default function SummaryPage() {
-  const [searchParams] = useSearchParams()
+  const { brand } = useBrand()
+  const [searchParams, setSearchParams] = useSearchParams()
   const meetingId = searchParams.get('meetingId') || ''
   const [mode, setMode] = useState<'all' | 'focus' | 'transcript'>('all')
   const [cloud, setCloud] = useState(false)
@@ -225,8 +229,12 @@ export default function SummaryPage() {
   }, [currentTodos])
 
   useEffect(() => {
-    if (searchParams.get('openChannelConfig') === '1') setShowChannelConfig(true)
-  }, [searchParams])
+    if (searchParams.get('openChannelConfig') !== '1') return
+    setShowChannelConfig(true)
+    const next = new URLSearchParams(searchParams)
+    next.delete('openChannelConfig')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
 
   useEffect(() => {
     if (!showChannelConfig) return
@@ -695,11 +703,9 @@ export default function SummaryPage() {
       <div className="relative flex min-h-screen w-full flex-col">
         {/* ── Navigation Header ── */}
         <header className="flex items-center justify-between px-8 h-16 glass-panel sticky top-0 z-50 border-b-0 relative rounded-none">
-          <div className="flex items-center gap-3">
-            <div className="size-8 bg-primary rounded-lg flex items-center justify-center shadow-lg shadow-primary/20">
-              <span className="material-symbols-outlined text-white text-xl">blur_on</span>
-            </div>
-            <h2 className="text-slate-800 text-lg font-bold tracking-tight">智能会议助手</h2>
+          <div className="flex items-center gap-3 min-w-0">
+            <BrandLogo />
+            <h2 className="text-slate-800 text-lg font-bold tracking-tight truncate">{brand.displayTitle}</h2>
           </div>
           <nav className="hidden md:flex items-center gap-8 absolute left-1/2 -translate-x-1/2">
             <Link className="text-slate-600 text-sm font-medium hover:text-primary transition-colors" to="/">首页</Link>
@@ -709,29 +715,10 @@ export default function SummaryPage() {
             >
               会议列表
             </Link>
+            <Link className="text-slate-600 text-sm font-medium hover:text-primary transition-colors" to="/settings">系统配置</Link>
           </nav>
           <div className="flex items-center gap-5">
-            <div className="relative group">
-              <button className="glass-button size-9 rounded-full flex items-center justify-center">
-                <span className="material-symbols-outlined text-[20px] text-slate-600">settings</span>
-              </button>
-              <div className="absolute right-0 top-full mt-2 w-44 py-2 rounded-xl glass-dropdown opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50">
-                <Link
-                  to="/voiceprint"
-                  className="flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:text-primary hover:bg-white/40 transition-colors"
-                >
-                  <span className="material-symbols-outlined text-base">record_voice_over</span>
-                  声纹管理
-                </Link>
-                <button
-                  className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:text-primary hover:bg-white/40 transition-colors text-left"
-                  onClick={() => setShowChannelConfig(true)}
-                >
-                  <span className="material-symbols-outlined text-base">hub</span>
-                  渠道管理
-                </button>
-              </div>
-            </div>
+            <SettingsMenu variant="glass" />
           </div>
         </header>
 

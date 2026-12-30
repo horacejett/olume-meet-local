@@ -5,6 +5,8 @@ import { createLiveAudioSession } from '../utils/liveAudioSession'
 import { hasFinishedRecording, isCloudLiveMeeting, needsRecovery, shouldStream } from '../utils/recognition'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useBlocker, useNavigate, useSearchParams } from 'react-router-dom'
+import SettingsMenu from '../components/SettingsMenu'
+import BrandLogo, { BrandTitle } from '../components/BrandLogo'
 import {
   buildRealtimeWsUrl,
   meetingApi,
@@ -1345,11 +1347,9 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
 
       {/* ── 导航栏 ── */}
       <nav className="nav-glass h-16 px-3 sm:px-8 flex items-center justify-between relative">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 bg-[#4F46E5] rounded-lg flex items-center justify-center">
-            <span className="material-symbols-outlined text-white text-[20px]">graphic_eq</span>
-          </div>
-          <button type="button" aria-label="返回首页" onClick={() => requestLeave('/')} className="text-base sm:text-lg font-bold tracking-tight">智能会议助手</button>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <BrandLogo />
+          <button type="button" aria-label="返回首页" onClick={() => requestLeave('/')} className="text-base sm:text-lg font-bold tracking-tight truncate"><BrandTitle /></button>
         </div>
         <div className="hidden md:flex items-center gap-1 absolute left-1/2 -translate-x-1/2">
           <button
@@ -1377,29 +1377,7 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
               {statusLabel}
             </span>
           </div>
-          <div className="relative group">
-            <button aria-label="设置" className="p-2 rounded-lg hover:bg-white/40 transition-colors" type="button">
-              <span className="material-symbols-outlined text-slate-500">settings</span>
-            </button>
-            <div className="absolute right-0 top-full mt-2 w-44 py-2 rounded-xl bg-white/95 border border-white/60 shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-200 z-50 backdrop-blur">
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:text-[#4F46E5] hover:bg-white/70 transition-colors"
-                onClick={() => requestLeave('/voiceprint')}
-              >
-                <span className="material-symbols-outlined text-base">record_voice_over</span>
-                声纹管理
-              </button>
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:text-[#4F46E5] hover:bg-white/70 transition-colors"
-                onClick={() => requestLeave('/meetings')}
-              >
-                <span className="material-symbols-outlined text-base">hub</span>
-                渠道管理
-              </button>
-            </div>
-          </div>
+          <SettingsMenu variant="plain" onNavigate={requestLeave} />
         </div>
       </nav>
 

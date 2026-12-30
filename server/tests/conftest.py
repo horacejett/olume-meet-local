@@ -12,6 +12,7 @@ os.environ.update(
     VOLC_ASR_ENABLED="0", VOLC_REALTIME_ENABLED="0", REALTIME_TRANSCRIPTION_ALLOWED="1", REALTIME_TRANSCRIPTION_DEFAULT="1",
     RECOGNITION_ENGINE_DEFAULT="local",
 )
+os.environ["RUNTIME_SETTINGS_PATH"] = str(Path(_temporary.name) / "model_runtime_settings.json")
 import config  # noqa: E402
 
 assert config.Config.SQLALCHEMY_DATABASE_URI == "sqlite:///:memory:"

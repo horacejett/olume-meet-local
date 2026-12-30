@@ -1131,7 +1131,8 @@ def asr_offline():
         if isinstance(payload_use_qwen, bool):
             qwen_enabled = payload_use_qwen
         else:
-            qwen_enabled = _env_flag("OFFLINE_ASR_USE_QWEN")
+            from services.runtime_settings import effective_offline_use_qwen
+            qwen_enabled = effective_offline_use_qwen()
 
         if audio_b64:
             if fmt != "wav":

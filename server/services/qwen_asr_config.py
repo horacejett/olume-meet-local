@@ -6,8 +6,21 @@ import json
 import os
 from urllib.parse import urlsplit, urlunsplit
 
+from services import runtime_settings
+
+
+def _explicit_mode_settings() -> dict | None:
+    if "modelMode" in runtime_settings.raw_overrides():
+        return runtime_settings.get_settings()
+    return None
+
 
 def endpoint() -> str:
+    settings = _explicit_mode_settings()
+    if settings is not None:
+        if settings["modelMode"] == "online":
+            return settings["onlineAsrEndpoint"].strip()
+        return settings["localAsrEndpoint"].strip()
     port = os.getenv("QWEN_ASR_PORT") or "8000"
     return (
         os.getenv("QWEN_ASR_ENDPOINT_FOR_OFFLINE")
@@ -17,10 +30,18 @@ def endpoint() -> str:
 
 
 def model_name() -> str:
+    settings = _explicit_mode_settings()
+    if settings is not None:
+        if settings["modelMode"] == "online":
+            return settings["onlineAsrModel"].strip()
+        return settings["localAsrModel"].strip()
     return (os.getenv("QWEN_ASR_MODEL_NAME") or "Qwen/Qwen3-ASR-1.7B").strip()
 
 
 def api_style() -> str:
+    settings = _explicit_mode_settings()
+    if settings is not None:
+        return settings["onlineAsrApiStyle"] if settings["modelMode"] == "online" else "vllm"
     style = (os.getenv("QWEN_ASR_API_STYLE") or "vllm").strip().lower()
     if style not in ("vllm", "openai"):
         raise ValueError("QWEN_ASR_API_STYLE 仅支持 vllm 或 openai")
@@ -37,7 +58,11 @@ def _sibling(path: str) -> str | None:
 
 
 def health_endpoint() -> str | None:
-    return (os.getenv("QWEN_ASR_HEALTH_ENDPOINT") or "").strip() or _sibling("/models")
+    if "modelMode" not in runtime_settings.raw_overrides():
+        configured = (os.getenv("QWEN_ASR_HEALTH_ENDPOINT") or "").strip()
+        if configured:
+            return configured
+    return _sibling("/models")
 
 
 def chat_endpoint() -> str | None:
@@ -50,7 +75,7 @@ def request(url: str, *, timeout: int, body: bytes | None = None, content_type: 
     if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError("请配置有效的 Qwen ASR HTTP(S) 服务地址")
     headers = {}
-    token = (os.getenv("QWEN_ASR_API_KEY") or os.getenv("LOCAL_MODEL_TOKEN") or "").strip()
+    token = runtime_settings.effective_asr_api_key()
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if content_type:

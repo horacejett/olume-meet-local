@@ -50,9 +50,19 @@ def _status_from_probe(ok: bool, is_mock: bool, detail: str) -> dict[str, Any]:
     return {"status": "healthy", "ok": True, "detail": detail}
 
 
-def _probe_http(name: str, provider_env: str, endpoint_env: str, payload: dict[str, Any]) -> dict[str, Any]:
+def _summary_health_url() -> str:
+    explicit = (os.getenv("SUMMARY_HEALTH_ENDPOINT") or "").strip()
+    if explicit:
+        return explicit
+    base = (os.getenv("SUMMARY_HTTP_ENDPOINT") or "http://127.0.0.1:8001/summary").strip().rstrip("/")
+    if base.endswith("/summary"):
+        return base[:-len("/summary")] + "/health"
+    return base + "/health"
+
+
+def _probe_http(name: str, provider_env: str, endpoint_env: str, payload: dict[str, Any] | None = None, *, method: str = 'POST', endpoint: str | None = None) -> dict[str, Any]:
     provider = (os.getenv(provider_env) or "http").strip().lower()
-    endpoint = (os.getenv(endpoint_env) or "").strip()
+    endpoint = (endpoint or os.getenv(endpoint_env) or "").strip()
     timeout = int(os.getenv("MODEL_HEALTH_TIMEOUT_SEC") or 15)
 
     if provider == "mock":
@@ -88,7 +98,14 @@ def _probe_http(name: str, provider_env: str, endpoint_env: str, payload: dict[s
 
     start = time.time()
     try:
-        data = _post_json(endpoint, payload, timeout_sec=timeout)
+        if method.upper() == "GET":
+            with request.urlopen(endpoint, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8")
+                data = json.loads(raw) if raw else {}
+            if not isinstance(data, dict) or data.get("status") != "ok":
+                raise RuntimeError("服务健康状态非 ok")
+        else:
+            data = _post_json(endpoint, payload or {}, timeout_sec=timeout)
         latency_ms = int((time.time() - start) * 1000)
         upstream_provider = str(data.get("provider") or provider).strip().lower()
         is_mock = bool(data.get("is_mock")) or upstream_provider in {"mock", "mock_fallback"}
@@ -228,11 +245,8 @@ def get_model_health(*, engine: str = "local") -> dict[str, Any]:
             name="summary",
             provider_env="SUMMARY_PROVIDER",
             endpoint_env="SUMMARY_HTTP_ENDPOINT",
-            payload={
-                "title": "health-check",
-                "transcripts": [{"content": "这是健康检查文本", "offset_ms": 0, "start_ms": 0, "end_ms": 1000}],
-                "focusSegments": [],
-            },
+            endpoint=_summary_health_url(),
+            method="GET",
         )
     )
 

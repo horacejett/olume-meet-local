@@ -86,7 +86,7 @@ def sandbox(tmp_path):
     (client / "node_modules/vite/bin").mkdir(parents=True)
     for path in ["start.sh", "start-app.sh", "start-models.sh", "server/scripts/start_local.py",
                  "server/scripts/check_recognition.py", "server/services/model_controller.py",
-                 "server/services/qwen_asr_config.py"]:
+                 "server/services/qwen_asr_config.py", "server/services/runtime_settings.py"]:
         shutil.copy(ROOT / path, root / path)
     # A symlink to another virtualenv's Python bypasses that env's pyvenv.cfg.
     # Execute pytest's interpreter by its original path to retain dependencies.
@@ -302,3 +302,22 @@ def test_reused_summary_venv_and_no_local_qwen(monkeypatch, tmp_path):
     assert [s.name for s in plan] == ["funasr", "summary"]
     assert plan[0].command[0] == str(server / "venv/bin/python")
     assert plan[1].command[0] == str(server / "venv_summary/bin/python")
+
+
+def test_check_ports_waits_after_orphan_cleanup():
+    import threading
+
+    with socket.socket() as holder:
+        holder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        holder.bind(("127.0.0.1", 0))
+        holder.listen()
+        port = holder.getsockname()[1]
+        service = launcher.Service("funasr", port, [sys.executable, "-c", "pass"])
+        with pytest.raises(launcher.StartupError):
+            launcher._check_ports([service], wait_sec=0)
+        timer = threading.Timer(0.4, holder.close)
+        timer.start()
+        try:
+            launcher._check_ports([service], wait_sec=5)
+        finally:
+            timer.join(timeout=5)

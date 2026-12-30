@@ -704,4 +704,72 @@ export const settingsApi = {
   },
 }
 
+export interface SystemSettings {
+  modelMode: 'local' | 'online'
+  realtimeAllowed: boolean
+  realtimeDefault: boolean
+  localSummaryBaseUrl: string
+  localSummaryModel: string
+  localAsrEndpoint: string
+  localAsrModel: string
+  onlineSummaryBaseUrl: string
+  onlineSummaryModel: string
+  onlineAsrEndpoint: string
+  onlineAsrModel: string
+  onlineAsrApiStyle: 'openai' | 'vllm'
+  onlineSummaryHasKey: boolean
+  onlineAsrHasKey: boolean
+}
+
+export type SystemSettingsSavePayload = Partial<SystemSettings> & {
+  onlineSummaryApiKey?: string
+  onlineAsrApiKey?: string
+}
+
+export interface SystemSettingsProbeResult {
+  summary: { ok: boolean; model: string; latencyMs: number; detail: string }
+  asr: { ok: boolean; model: string; latencyMs: number; detail: string }
+}
+
+export const systemSettingsApi = {
+  async get() {
+    const { data } = await api.get<SystemSettings>('/system/settings')
+    return data
+  },
+  async save(payload: SystemSettingsSavePayload) {
+    const { data } = await api.put<SystemSettings>('/system/settings', payload)
+    return data
+  },
+  async probe() {
+    const { data } = await api.post<SystemSettingsProbeResult>('/system/settings/probe')
+    return data
+  },
+}
+
+export interface BrandInfo {
+  customerName: string
+  logoUrl: string
+  displayTitle: string
+}
+
+export const brandApi = {
+  async get() {
+    const { data } = await api.get<BrandInfo>('/system/brand')
+    return data
+  },
+  async save(customerName: string) {
+    const { data } = await api.put<BrandInfo>('/system/brand', { customerName })
+    return data
+  },
+  async uploadLogo(file: File) {
+    const form = new FormData()
+    form.append('logo', file)
+    const { data } = await api.post<BrandInfo>('/system/logo', form, {
+      headers: { 'Content-Type': null },
+      timeout: 30000,
+    })
+    return data
+  },
+}
+
 export default api

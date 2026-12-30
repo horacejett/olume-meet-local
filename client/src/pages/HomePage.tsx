@@ -5,12 +5,16 @@ import RecognitionSettings from '../components/RecognitionSettings'
 import { Link, useNavigate } from 'react-router-dom'
 import { meetingApi, type ModelHealthPayload } from '../services/api'
 import SummaryTemplateSelector from '../components/SummaryTemplateSelector'
+import SettingsMenu from '../components/SettingsMenu'
+import BrandLogo from '../components/BrandLogo'
+import { useBrand } from '../hooks/useBrand'
 import { buildDefaultMeetingTitle } from '../utils/meetingTitle'
 
 const MEETING_IN_PROGRESS_MESSAGE = '当前已有会议进行中，请等待会议结束'
 
 export default function HomePage() {
   const navigate = useNavigate()
+  const { brand } = useBrand()
   const [showMeetingModal, setShowMeetingModal] = useState(false)
   const recognition = useRecognition('recording', showMeetingModal)
   const [meetingTitle, setMeetingTitle] = useState(() => buildDefaultMeetingTitle())
@@ -72,27 +76,29 @@ export default function HomePage() {
 
       <nav className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/60">
         <div className="relative px-4 sm:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <div className="w-9 h-9 bg-primary rounded-lg flex items-center justify-center shadow-md shadow-primary/20">
-              <span className="material-symbols-outlined text-white text-xl">auto_awesome</span>
-            </div>
-            <h1 className="text-xl font-bold tracking-tight text-primary">智能会议助手</h1>
+          <div className="flex items-center space-x-3 min-w-0">
+            <BrandLogo sizeClass="size-9" />
+            <h1 className="text-xl font-bold tracking-tight text-primary truncate">{brand.displayTitle}</h1>
           </div>
           <div className="hidden md:flex items-center space-x-10 text-sm font-medium absolute left-1/2 -translate-x-1/2">
             <Link className="nav-item-active" to="/">首页</Link>
             <Link className="text-slate-500 hover:text-primary transition-colors" to="/meetings">我的会议</Link>
+            <Link className="text-slate-500 hover:text-primary transition-colors" to="/settings">系统配置</Link>
           </div>
           <Link className="md:hidden text-sm font-semibold text-primary py-3" to="/meetings">我的会议</Link>
-          <div className="hidden md:flex items-center">
-            <div className="flex items-center space-x-4">
-              <div className="text-right">
-                <p className="text-sm font-semibold text-slate-800 truncate max-w-32">{displayName}</p>
-                <p className="text-[11px] text-slate-400">系统管理员</p>
-              </div>
-              <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center border border-slate-200 shadow-sm overflow-hidden">
-                <span className="material-symbols-outlined text-slate-400">person</span>
+          <div className="flex items-center gap-3">
+            <div className="hidden md:flex items-center">
+              <div className="flex items-center space-x-4">
+                <div className="text-right">
+                  <p className="text-sm font-semibold text-slate-800 truncate max-w-32">{displayName}</p>
+                  <p className="text-[11px] text-slate-400">系统管理员</p>
+                </div>
+                <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center border border-slate-200 shadow-sm overflow-hidden">
+                  <span className="material-symbols-outlined text-slate-400">person</span>
+                </div>
               </div>
             </div>
+            <SettingsMenu variant="glass" />
           </div>
         </div>
       </nav>

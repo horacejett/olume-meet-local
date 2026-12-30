@@ -1,8 +1,11 @@
 import { hasFinishedRecording } from '../utils/recognition'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { meetingApi, summaryApi, type Meeting, type SummaryPayload } from '../services/api'
 import SummaryTemplateManager from '../components/SummaryTemplateManager'
+import SettingsMenu from '../components/SettingsMenu'
+import BrandLogo from '../components/BrandLogo'
+import { useBrand } from '../hooks/useBrand'
 
 function getVerifiedMeetings(): Set<string> {
   try {
@@ -157,6 +160,8 @@ const PAGE_SIZE = 12
 
 export default function MeetingsPage() {
   const navigate = useNavigate()
+  const { brand } = useBrand()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [keyword, setKeyword] = useState('')
   const [debouncedKeyword, setDebouncedKeyword] = useState('')
   const [date, setDate] = useState('')
@@ -242,6 +247,14 @@ export default function MeetingsPage() {
     }
   }, [])
 
+  useEffect(() => {
+    if (searchParams.get('openTemplates') !== '1') return
+    setShowSummaryTemplateManager(true)
+    const next = new URLSearchParams(searchParams)
+    next.delete('openTemplates')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
+
   function buildSummaryText(s: SummaryPayload): string {
     const parts: string[] = []
     if (s.conclusions?.length) parts.push(s.conclusions.join('；'))
@@ -322,11 +335,9 @@ export default function MeetingsPage() {
       <div className="bg-orb w-[560px] h-[560px] bg-cyan-200 bottom-[-150px] left-[-150px]" style={{ opacity: 0.5 }} />
 
       <header className="flex items-center justify-between px-8 h-16 glass-panel sticky top-0 z-50 border-b-0 relative">
-        <div className="flex items-center gap-3">
-          <div className="size-8 bg-primary rounded-lg flex items-center justify-center shadow-lg shadow-primary/20">
-            <span className="material-symbols-outlined text-white text-xl">blur_on</span>
-          </div>
-          <h2 className="text-slate-800 text-lg font-bold tracking-tight">智能会议助手</h2>
+        <div className="flex items-center gap-3 min-w-0">
+          <BrandLogo />
+          <h2 className="text-slate-800 text-lg font-bold tracking-tight truncate">{brand.displayTitle}</h2>
         </div>
         <nav className="hidden md:flex items-center gap-8 absolute left-1/2 -translate-x-1/2">
           <Link className="text-slate-600 text-sm font-medium hover:text-primary transition-colors" to="/">
@@ -335,37 +346,12 @@ export default function MeetingsPage() {
           <Link className="text-primary text-sm font-semibold relative after:content-[''] after:absolute after:-bottom-2 after:left-0 after:w-full after:h-0.5 after:bg-primary after:rounded-full" to="/meetings">
             会议列表
           </Link>
+          <Link className="text-slate-600 text-sm font-medium hover:text-primary transition-colors" to="/settings">
+            系统配置
+          </Link>
         </nav>
         <div className="flex items-center gap-5">
-          <div className="relative group">
-            <button className="glass-button size-9 rounded-full flex items-center justify-center" type="button">
-              <span className="material-symbols-outlined text-[20px] text-slate-600">settings</span>
-            </button>
-            <div className="absolute right-0 top-full mt-2 w-44 py-2 rounded-xl glass-dropdown opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-200 z-50">
-              <Link
-                to="/voiceprint"
-                className="flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:text-primary hover:bg-white/40 transition-colors"
-              >
-                <span className="material-symbols-outlined text-base">record_voice_over</span>
-                声纹管理
-              </Link>
-              <Link
-                to="/summary?openChannelConfig=1"
-                className="flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:text-primary hover:bg-white/40 transition-colors"
-              >
-                <span className="material-symbols-outlined text-base">hub</span>
-                渠道管理
-              </Link>
-              <button
-                type="button"
-                onClick={() => setShowSummaryTemplateManager(true)}
-                className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-left text-slate-600 hover:text-primary hover:bg-white/40 transition-colors"
-              >
-                <span className="material-symbols-outlined text-base">article</span>
-                会议总结模板管理
-              </button>
-            </div>
-          </div>
+          <SettingsMenu variant="glass" />
         </div>
       </header>
 

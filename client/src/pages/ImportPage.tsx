@@ -5,9 +5,12 @@ import RecognitionSettings from '../components/RecognitionSettings'
 import { useNavigate } from 'react-router-dom'
 import { meetingApi, modelApi } from '../services/api'
 import SummaryTemplateSelector from '../components/SummaryTemplateSelector'
+import BrandLogo from '../components/BrandLogo'
+import { useBrand } from '../hooks/useBrand'
 
 export default function ImportPage() {
   const navigate = useNavigate()
+  const { brand } = useBrand()
   const recognition = useRecognition('file')
   const [taskType, setTaskType] = useState<'regular' | 'dialect'>('regular')
   const [selectedSummaryTemplateId, setSelectedSummaryTemplateId] = useState('')
@@ -26,11 +29,9 @@ export default function ImportPage() {
 
       <nav className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/60">
         <div className="relative max-w-7xl mx-auto px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <div className="w-9 h-9 bg-primary rounded-lg flex items-center justify-center shadow-md shadow-primary/20">
-              <span className="material-symbols-outlined text-white text-xl">auto_awesome</span>
-            </div>
-            <h1 className="text-xl font-bold tracking-tight text-primary">智能会议助手</h1>
+          <div className="flex items-center space-x-3 min-w-0">
+            <BrandLogo sizeClass="size-9" />
+            <h1 className="text-xl font-bold tracking-tight text-primary truncate">{brand.displayTitle}</h1>
           </div>
           <div className="hidden md:flex items-center space-x-10 text-sm font-medium absolute left-1/2 -translate-x-1/2">
             <button type="button" className="nav-item-active" onClick={() => navigate('/')}>

@@ -34,6 +34,7 @@ def client(monkeypatch, tmp_path):
         "VOLC_ASR_ENABLED": "1",
         "VOLC_APP_ID": "local-app",
         "VOLC_VOICE_API_KEY": "private-token",
+        "RUNTIME_SETTINGS_PATH": str(tmp_path / "runtime-settings-test.json"),
     })
     if not FFMPEG:
         monkeypatch.setattr(volc_stream.shutil, "which", lambda name: "/mock/ffmpeg")

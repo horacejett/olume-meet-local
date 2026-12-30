@@ -1,9 +1,12 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { authApi } from '../services/api'
+import BrandLogo from '../components/BrandLogo'
+import { useBrand } from '../hooks/useBrand'
 
 export default function LoginPage() {
   const navigate = useNavigate()
+  const { brand } = useBrand()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -15,11 +18,9 @@ export default function LoginPage() {
       <div className="bg-orb w-[560px] h-[560px] bg-cyan-200 bottom-[-150px] left-[-150px]" style={{ opacity: 0.5 }} />
       <div className="w-full max-w-md glass-container rounded-3xl p-8">
         <div className="flex items-center gap-3 mb-6">
-          <div className="w-9 h-9 bg-indigo-600 rounded-lg flex items-center justify-center shadow-md shadow-indigo-500/20">
-            <span className="material-symbols-outlined text-white">auto_awesome</span>
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-slate-800">智能会议助手</h1>
+          <BrandLogo sizeClass="size-12" />
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-slate-800 leading-snug">{brand.displayTitle}</h1>
             <p className="text-xs text-slate-500">登录系统</p>
           </div>
         </div>

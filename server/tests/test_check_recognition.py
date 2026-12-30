@@ -30,6 +30,7 @@ def isolated(monkeypatch, tmp_path):
         "QWEN_ASR_API_STYLE": "openai",
         "ASR_HOTWORDS_FILE": str(tmp_path / "words.txt"),
         "SQLITE_DB_PATH": str(tmp_path / "database" / "never.sqlite"),
+        "RUNTIME_SETTINGS_PATH": str(tmp_path / "runtime-settings-test.json"),
     })
     monkeypatch.setattr(socket.socket, "connect", blocked)
     monkeypatch.setattr(sqlite3, "connect", blocked)

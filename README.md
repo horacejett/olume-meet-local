@@ -88,6 +88,24 @@ if not env.exists():
 PY
 ```
 
+
+### 本机运行配置（默认本地模型即本机 vLLM 链路、80 端口与系统配置）
+
+本机部署后的默认模型模式为**本地模型（`modelMode = "local"`）**：模型运行在本机（如 `127.0.0.1`），即使通过本机 HTTP 接口调用也属于本地模型。默认链路为本机 vLLM 托管的 `qwen3.5-4b-awq`（`http://127.0.0.1:8000/v1`）负责纪要与纠错，`qwen3-asr-1.7b-awq`（`http://127.0.0.1:8002/v1/audio/transcriptions`，默认 `QWEN_ASR_API_STYLE=vllm`）负责离线转写；本地 FunASR 框架保留 VAD/说话人分离与混合转写能力。**在线/外部模型（`modelMode = "online"`）**特指公网或局域网其他机器上的模型服务，可单独配置接口地址、模型名、接口协议与 API Key。
+
+- **系统配置页 `/settings`**：登录后从顶部“系统配置”或右上角设置菜单进入。包含“品牌与标题”（上传 PNG/JPG/WEBP Logo、自定义客户名称，标题显示为“客户名称 · 智能会议助手”，同步到各页标题和浏览器标签标题）、“模型配置”（本地模型/在线·外部模型切换、两组接口地址与模型名分开保存互不覆盖、在线 API Key 写而不读只显示是否已保存、连接测试；在线模式须填全接口地址与模型名方可保存启用）和“实时转写配置”（允许实时转写总开关、新会议默认实时开关，点击即自动保存，立即作用于新会议策略）。运行时设置保存在 `server/.run/` 下的 0600 JSON 文件中，后端、纪要服务和 FunASR 进程按文件修改时间自动读取，无需重启。
+- **火山离线分片**：`VOLC_FILE_CHUNK_DURATION_SEC`（默认 1800 秒，范围 60–7200）控制火山文件识别的自动分段阈值；超限或返回 `45000132` 时自动分片，逐段按确定性派生 request ID 先查后提避免重复计费，合并时间戳和声纹别名后返回。火山默认仍关闭（`VOLC_ASR_ENABLED=0`）。
+- **开机自启、异常拉起与残留清理**：仓库 `deploy/install_systemd.sh` 生成并启用 `olome-vllm-summary.service`、`olome-vllm-asr.service`、`olome-meet.service` 以及 `olome-watchdog.timer`（Nginx 使用系统自带服务）。所有服务由 systemd cgroup 托管（异常退出自动重启），看门狗每 30 秒检查健康接口（连续 3 次失败且过冷却期才重启，正在录音时不重启会议栈），启动前运行 `deploy/cleanup_stale.py` 按可执行文件和精确 argv 结构清理本系统残留进程。安装与启动命令：
+
+  ```bash
+  sudo bash deploy/install_systemd.sh --start
+  # 日常运维
+  sudo systemctl restart olome-meet.service
+  sudo systemctl status olome-meet.service olome-watchdog.timer
+  ```
+
+- **80 端口网页入口**：本机 Nginx 监听 80 并反向代理到内部 Vite `127.0.0.1:5173`（内部各服务端口不变），因此直接访问 `http://127.0.0.1/` 即可打开会议系统。重装 `deploy/install_systemd.sh` 时以 `SUDO_USER` 识别普通运行账号，避免误以 root 运行模型。
+
 ### 一键启动
 
 支持 Linux 和 macOS。已有环境升级时，先执行一次 `server/venv/bin/python -m pip install -r server/requirements.txt` 补齐进程检查依赖 psutil。模型相关依赖、权重、FFmpeg 和 ffprobe 需事先准备好。独立部署量化 Qwen ASR 后，在 `server/.env` 填写 `QWEN_ASR_ENDPOINT_FOR_OFFLINE`、`QWEN_ASR_MODEL_NAME` 和实际服务所需的鉴权。旧配置中的 `START_QWEN_ASR` 不生效。

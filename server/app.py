@@ -131,10 +131,14 @@ def create_app(config_name=None):
     from routes.meetings import meetings_bp
     from routes.models import models_bp
     from routes.summary_templates import summary_templates_bp
+    from routes.system_settings import system_bp
+    from routes.brand import brand_bp
     app.register_blueprint(auth_bp, url_prefix='/api/auth')
     app.register_blueprint(meetings_bp, url_prefix='/api/meetings')
     app.register_blueprint(models_bp, url_prefix='/api/models')
     app.register_blueprint(summary_templates_bp, url_prefix='/api/summary-templates')
+    app.register_blueprint(system_bp, url_prefix='/api/system')
+    app.register_blueprint(brand_bp, url_prefix='/api/system')
     
     # 创建表（需先导入模型以注册到 SQLAlchemy）
     with app.app_context():

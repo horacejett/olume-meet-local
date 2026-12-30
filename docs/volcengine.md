@@ -12,10 +12,14 @@ VOLC_APP_ID=
 VOLC_VOICE_API_KEY=
 MEETING_FILE_ASR_TIMEOUT=10800
 VOLC_ASR_HOTWORDS_ENABLED=0
+VOLC_FILE_CHUNK_DURATION_SEC=1800
 ```
 
 - `VOLC_APP_ID` 用于隔离不同火山应用的声纹与会议。它应与密钥对应，不能靠改写此值迁移旧声纹。凭据通过服务端的 `X-Api-Key` 发送。
-- 会后识别采用 [标准版文件接口](https://docs.volcengine.com/docs/doubao-voice/large-model-recording-file-recognition-standard-version-api?lang=zh)，使用 `volc.seedasr.auc`。不指定语言，保留中英文及模型原生支持的方言。会先用 FFmpeg 转成 16 kHz、单声道、48 kbps MP3，去除原文件标签。超过接口时长的录音应提前分段。
+- 会后识别采用 [标准版文件接口](https://docs.volcengine.com/docs/doubao-voice/large-model-recording-file-recognition-standard-version-api?lang=zh)，使用 `volc.seedasr.auc`。不指定语言，保留中英文及模型原生支持的方言。会先用 FFmpeg 转成 16 kHz、单声道、48 kbps MP3，去除原文件标签。
+- **自动分段与续传**。后端用 `ffprobe` 探测原录音时长，超过 `VOLC_FILE_CHUNK_DURATION_SEC`（默认 `1800` 秒即 30 分钟，允许范围 60–7200 秒，超出范围或不合法时报配置错误）时自动切分为连续分段，无需人工提前处理。切分在系统临时目录中生成 16 kHz 单声道无损 WAV 分段，每段仍经 `private_audio_url` 转成 48 kbps MP3 并单独暂存交付，**每段完成后立即清理其中转 MP3 和临时链接**，整批分段文件在任务结束或异常退出时由临时目录统一清理。无法探测时长时会先按原单文件流程尝试，再根据火山返回的错误反应式处理。
+- **分段幂等编号与恢复**。单文件或未超过阈值的录音沿用原任务 `request_id`（`X-Api-Request-Id` 不变）。多分段任务按分段序号确定性派生编号 `uuid5(原UUID, "chunk:<序号>")`（若某段因超限进一步细分，序号键为 `"0.0"`、`"0.1"` 等层级形式，不影响后续同级分段编号）。**每个分段在提交前都先用该派生编号查询原任务**，仅在火山明确返回任务不存在时才上传并提交，随后继续轮询；进程中断后以同一 `request_id` 恢复时，已完成的分段直接查询取回不重复提交计费，进行中或未提交的分段按各自编号续跑。火山状态码 `45000132`（文件大小限制）触发反应式细分重试（包括短录音单文件被拒的情况），逐级减半切分并受最小 60 秒与最大重切深度约束，不会无限重试；其他错误码不触发拆分。
+- **分段合并与说话人标签**。各分段按 `ffprobe` 实测分段时长累加整数毫秒偏移量平移分句时间戳并统一按时间排序（保留 0 毫秒起点）。匿名数字簇编号（如 `speaker`/`speaker_id` 的 `0`、`1`）仅在同一分段内稳定，跨分段会做分段命名空间隔离，避免把不同分段里同为 `0` 号的人误并成一人；已匹配声纹的别名/声纹 ID 不改写，同一位已登记说话人仍可跨分段合并显示本地姓名。某个中间分段返回无清晰语音（`20000003`）或空结果时该段按空稿跳过，只有全部分段都无有效语音时才返回“未识别到清晰语音”错误；未分段的小录音保留原有空结果报错行为。
 - 开启 `VOLC_ASR_HOTWORDS_ENABLED=1` 才会外发本地热词表。内部术语也可能含有敏感信息，启用前请确认允许发送。
 - 不需要 `MEETING_CLOUD`、百炼凭据或额外实时服务。后端的可用状态只检查本机配置和依赖，无法证明密钥有效或火山能下载录音。
 
@@ -83,5 +87,5 @@ MEETING_RELAY_DIR=/var/lib/olume/asr-relay
 在已安装基础依赖及 pytest 的测试环境中，从 `server/` 运行下列命令。测试使用临时目录、内存数据库和模拟网络响应。有 FFmpeg 时还会转码合成静音，不连接云服务。
 
 ```bash
-SQLITE_DB_PATH=:memory: python -m pytest -q tests/test_volcengine.py tests/test_volc_audio.py tests/test_volc_stream.py tests/test_recording_policy.py tests/test_recording_join.py
+SQLITE_DB_PATH=:memory: python -m pytest -q tests/test_volcengine.py tests/test_volc_audio.py tests/test_volc_chunking.py tests/test_volc_stream.py tests/test_recording_policy.py tests/test_recording_join.py
 ```

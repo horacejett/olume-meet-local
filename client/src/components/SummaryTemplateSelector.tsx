@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { renderAsync } from 'docx-preview'
 import { summaryTemplateApi, type SummaryTemplate } from '../services/api'
+import { resolveDefaultTemplateSelection, shouldShowTemplatePlaceholder } from '../utils/summaryTemplates'
 
 interface SummaryTemplateSelectorProps {
   value: string
@@ -30,6 +31,8 @@ export default function SummaryTemplateSelector({
   const [previewMessage, setPreviewMessage] = useState('')
   const [previewLoading, setPreviewLoading] = useState(false)
   const previewRef = useRef<HTMLDivElement>(null)
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
 
   useEffect(() => {
     let cancelled = false
@@ -38,12 +41,8 @@ export default function SummaryTemplateSelector({
       .list({ enabledOnly: true })
       .then((data) => {
         if (cancelled) return
-        const rows = data.items || []
-        setTemplates(rows)
-        if (!value && rows.length > 0) {
-          const defaultTemplate = rows.find((item) => item.isDefault) || rows[0]
-          onChange(defaultTemplate.id)
-        }
+        setTemplates(data.items || [])
+        setError('')
       })
       .catch((err: unknown) => {
         if (cancelled) return
@@ -56,7 +55,13 @@ export default function SummaryTemplateSelector({
     return () => {
       cancelled = true
     }
-  }, [onChange, value])
+  }, [])
+
+  useEffect(() => {
+    if (value || templates.length === 0) return
+    const nextTemplateId = resolveDefaultTemplateSelection(templates, value)
+    if (nextTemplateId) onChangeRef.current(nextTemplateId)
+  }, [templates, value])
 
   const activeTemplate = useMemo(
     () => templates.find((item) => item.id === value) || templates.find((item) => item.isDefault) || templates[0],
@@ -64,21 +69,21 @@ export default function SummaryTemplateSelector({
   )
 
   useEffect(() => {
-    const previewEl = previewRef.current
-    if (previewEl) previewEl.innerHTML = ''
+    let cancelled = false
     if (!activeTemplate) {
+      previewRef.current?.replaceChildren()
       setPreviewMessage('')
+      setPreviewLoading(false)
       return
     }
-    let cancelled = false
     setPreviewLoading(true)
     setPreviewMessage('')
-    summaryTemplateApi
-      .fileBlob(activeTemplate.id)
-      .then(async (blob) => {
-        if (cancelled || !previewEl) return
-        previewEl.innerHTML = ''
-        await renderAsync(blob, previewEl, undefined, {
+    void (async () => {
+      try {
+        const blob = await summaryTemplateApi.fileBlob(activeTemplate.id)
+        if (cancelled) return
+        const stagingEl = document.createElement('div')
+        await renderAsync(blob, stagingEl, undefined, {
           className: 'docx-preview-root',
           inWrapper: true,
           ignoreWidth: false,
@@ -90,24 +95,26 @@ export default function SummaryTemplateSelector({
           renderFootnotes: true,
           renderEndnotes: true,
         })
-      })
-      .catch((err: unknown) => {
+        if (cancelled || !previewRef.current) return
+        previewRef.current.replaceChildren(...Array.from(stagingEl.childNodes))
+      } catch (err: unknown) {
         if (cancelled) return
         const message =
           (err as { response?: { status?: number; data?: { error?: string } } })?.response?.status === 404
             ? '当前模版未上传 Word 文件'
             : 'Word 模版预览失败'
+        previewRef.current?.replaceChildren()
         setPreviewMessage(message)
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setPreviewLoading(false)
-      })
+      }
+    })()
     return () => {
       cancelled = true
     }
   }, [activeTemplate])
 
-  if (loading || error || templates.length === 0) {
+  if (shouldShowTemplatePlaceholder(loading, error, templates.length)) {
     return (
       <div className="space-y-3 max-w-2xl mx-auto">
         {before}

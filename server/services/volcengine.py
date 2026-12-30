@@ -7,12 +7,14 @@ consent and durable request IDs are enforced by recognition.py and task_runner.
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 import re
+import subprocess
 from tempfile import TemporaryDirectory
 import time
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from flask import current_app
 import urllib3
@@ -35,6 +37,11 @@ _VOICE = f"{_BASE}/api/proxy/invoke/?Action=UpdateVoiceprint"
 _ALIAS = re.compile(r"vp_[0-9a-f]{32}")
 _HTTP = urllib3.PoolManager()
 _PENDING = {"20000001", "20000002"}
+_NO_SPEECH = "未识别到清晰语音，请先回听录音"
+_SIZE_LIMIT_CODE = "45000132"
+_MIN_CHUNK_SECONDS = 60
+_MAX_CHUNK_SECONDS = 7200
+_MAX_SPLIT_DEPTH = 3
 
 
 def _timeout() -> int:
@@ -47,11 +54,22 @@ def _timeout() -> int:
         raise VolcError("请检查 MEETING_FILE_ASR_TIMEOUT（1 至 86400 秒）") from None
 
 
+def _chunk_seconds() -> int:
+    try:
+        value = int(os.getenv("VOLC_FILE_CHUNK_DURATION_SEC") or 1800)
+        if not _MIN_CHUNK_SECONDS <= value <= _MAX_CHUNK_SECONDS:
+            raise ValueError
+        return value
+    except ValueError:
+        raise VolcError("请检查 VOLC_FILE_CHUNK_DURATION_SEC（60 至 7200 秒）") from None
+
+
 def is_ready() -> bool:
     """Cheap configuration check only. Never send audio or a live health probe."""
     try:
         check_config()
         _timeout()
+        _chunk_seconds()
     except (OSError, ValueError, VolcError):
         return False
     return True
@@ -103,16 +121,19 @@ def _not_found(message: str) -> bool:
 
 def _status_error(code: str) -> VolcError:
     if code in {"20000003", "45000002"}:
-        return VolcError("未识别到清晰语音，请先回听录音")
-    if code == "45000151":
-        return VolcError("火山无法读取音频，请检查格式和签名链接的可访问性")
-    if code == "45000132":
-        return VolcError("录音超过火山文件大小限制，请先分段")
-    if code == "45000131":
-        return VolcError("火山语音额度暂时不足，请稍后重试")
-    if code == "45000001":
-        return VolcError("火山任务参数无效，请核对服务配置")
-    return VolcError("火山转写服务异常，请稍后查询原任务", retryable=True)
+        error = VolcError(_NO_SPEECH)
+    elif code == "45000151":
+        error = VolcError("火山无法读取音频，请检查格式和签名链接的可访问性")
+    elif code == _SIZE_LIMIT_CODE:
+        error = VolcError("录音超过火山文件大小限制，请先分段")
+    elif code == "45000131":
+        error = VolcError("火山语音额度暂时不足，请稍后重试")
+    elif code == "45000001":
+        error = VolcError("火山任务参数无效，请核对服务配置")
+    else:
+        error = VolcError("火山转写服务异常，请稍后查询原任务", retryable=True)
+    error.code = code
+    return error
 
 
 def _registered_profiles(user_id: int) -> dict[str, tuple[str, str]]:
@@ -221,12 +242,181 @@ def asr_rows(utterances: list[dict], profiles: dict[str, tuple[str, str]]) -> li
     return sorted(rows, key=lambda row: row["start_ms"])
 
 
+def _run_local_tool(args: list[str], *, capture: bool) -> tuple[int, bytes]:
+    # Drain stdout and use a blocking waitpid so callers patching time.sleep or
+    # time.monotonic (timeout tests) never disturb child-process reaping.
+    proc = subprocess.Popen(
+        args, stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        output = proc.stdout.read() if proc.stdout is not None else b""
+        code = proc.wait()
+        return code, output
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+
+
+def _probe_duration(path: Path) -> float | None:
+    try:
+        code, output = _run_local_tool(
+            ["ffprobe", "-v", "error", "-protocol_whitelist", "file",
+             "-show_entries", "format=duration", "-of", "json", str(path)],
+            capture=True,
+        )
+        if code != 0:
+            return None
+        duration = float(json.loads(output)["format"]["duration"])
+        if not math.isfinite(duration) or duration <= 0:
+            return None
+        return duration
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _split_segments(
+    source: Path, seconds: float, directory: Path,
+) -> list[tuple[Path, float, int]]:
+    """Cut contiguous 16 kHz mono WAV pieces; return (path, seconds, offset_ms)."""
+    pattern = directory / "segment-%04d.wav"
+    try:
+        code, _ = _run_local_tool(
+            ["ffmpeg", "-nostdin", "-v", "error", "-nostats",
+             "-protocol_whitelist", "file",
+             "-format_whitelist", "wav,mp3,ogg,flac,aac,mov,matroska",
+             "-i", str(source), "-map", "0:a:0", "-map_metadata", "-1",
+             "-map_chapters", "-1", "-vn", "-ac", "1", "-ar", "16000",
+             "-c:a", "pcm_s16le", "-f", "segment", "-segment_time", f"{seconds:.3f}",
+             "-segment_format", "wav", "-reset_timestamps", "1", str(pattern)],
+            capture=False,
+        )
+        if code != 0:
+            raise VolcError("录音分段失败，请检查音频格式与存储空间")
+    except OSError:
+        raise VolcError("录音分段失败，请检查音频格式与存储空间") from None
+    paths = sorted(directory.glob("segment-*.wav"))
+    if not paths:
+        raise VolcError("录音分段失败，未生成可用分段")
+    pieces, offset_ms = [], 0
+    for path in paths:
+        measured = _probe_duration(path)
+        piece_seconds = measured if measured is not None else float(seconds)
+        pieces.append((path, piece_seconds, offset_ms))
+        offset_ms += int(round(piece_seconds * 1000))
+    return pieces
+
+
+def _is_no_speech(error: VolcError) -> bool:
+    return getattr(error, "code", None) in {"20000003", "45000002"} or (
+        not error.retryable and str(error) == _NO_SPEECH
+    )
+
+
+def _shift_chunk_utterances(
+    utterances: list[dict], offset_ms: int, key: str, profiles: dict,
+) -> list[dict]:
+    known = set(profiles) | {alias for alias, _ in profiles.values()}
+    shifted = []
+    for sentence in utterances:
+        if not isinstance(sentence, dict):
+            raise VolcError("火山分句格式异常", retryable=True)
+        item = dict(sentence)
+        try:
+            if "start_time" in item:
+                item["start_time"] = int(item["start_time"]) + offset_ms
+            elif "begin_time" in item:
+                item["begin_time"] = int(item["begin_time"]) + offset_ms
+            item["end_time"] = int(item["end_time"]) + offset_ms
+        except (TypeError, ValueError, OverflowError):
+            pass  # asr_rows reports the sanitized timestamp error below.
+        details = item.get("additions")
+        details = dict(details) if isinstance(details, dict) else {}
+        for field in ("speaker", "speaker_id"):
+            value = details.get(field)
+            if value is not None and str(value) not in known:
+                details[field] = f"c{key}_s{value}"
+        item["additions"] = details
+        value = item.get("speaker_id")
+        if value is not None and str(value) not in known:
+            item["speaker_id"] = f"c{key}_s{value}"
+        shifted.append(item)
+    return shifted
+
+
+def _run_chunk_piece(
+    path: Path, *, key: str, duration: float | None, offset_ms: int, depth: int,
+    chunk_seconds: int, base_uuid: UUID, base_headers: dict, timeout: int,
+    user_id: int, temp_root: Path,
+) -> list[dict]:
+    headers = {**base_headers, "X-Api-Request-Id": str(uuid5(base_uuid, f"chunk:{key}"))}
+    try:
+        utterances = _poll(headers, timeout, resume=True)
+        if utterances is None:
+            with private_audio_url(str(path), timeout + 900) as url:
+                _submit(url, headers, _registered_profiles(user_id))
+                utterances = _poll(headers, timeout, resume=False)
+    except VolcError as exc:
+        if _is_no_speech(exc):
+            return []
+        if getattr(exc, "code", None) != _SIZE_LIMIT_CODE:
+            raise
+        piece_seconds = duration if duration is not None else _probe_duration(path)
+        if depth >= _MAX_SPLIT_DEPTH or (
+            piece_seconds is not None and piece_seconds <= _MIN_CHUNK_SECONDS
+        ):
+            raise
+        next_seconds = max(
+            _MIN_CHUNK_SECONDS,
+            piece_seconds / 2 if piece_seconds is not None
+            else chunk_seconds / (2 ** (depth + 1)),
+        )
+        if piece_seconds is not None and next_seconds >= piece_seconds:
+            raise
+        combined: list[dict] = []
+        with TemporaryDirectory(prefix="sub-", dir=str(temp_root)) as sub_dir:
+            pieces = _split_segments(path, next_seconds, Path(sub_dir))
+            for index, (piece_path, piece_dur, rel_offset) in enumerate(pieces):
+                combined.extend(_run_chunk_piece(
+                    piece_path, key=f"{key}.{index}", duration=piece_dur,
+                    offset_ms=offset_ms + rel_offset, depth=depth + 1,
+                    chunk_seconds=chunk_seconds, base_uuid=base_uuid,
+                    base_headers=base_headers, timeout=timeout, user_id=user_id,
+                    temp_root=temp_root,
+                ))
+        return combined
+    return _shift_chunk_utterances(
+        utterances or [], offset_ms, key, _registered_profiles(user_id),
+    )
+
+
+def _transcribe_chunked(
+    source: Path, *, initial_seconds: float, chunk_seconds: int, base_uuid: UUID,
+    base_headers: dict, timeout: int, user_id: int,
+) -> list[dict]:
+    utterances: list[dict] = []
+    with TemporaryDirectory(prefix="volc-chunks-") as temp_root:
+        root = Path(temp_root)
+        pieces = _split_segments(source, initial_seconds, root)
+        for index, (piece_path, piece_dur, offset_ms) in enumerate(pieces):
+            utterances.extend(_run_chunk_piece(
+                piece_path, key=str(index), duration=piece_dur, offset_ms=offset_ms,
+                depth=0, chunk_seconds=chunk_seconds, base_uuid=base_uuid,
+                base_headers=base_headers, timeout=timeout, user_id=user_id,
+                temp_root=root,
+            ))
+    return utterances
+
+
 def transcribe(audio_source: str, *, user_id: int, request_id: str, resume: bool = False) -> dict:
     """Use the caller's committed UUID on submit, query and recovery."""
     check_config()
     timeout = _timeout()
+    chunk_seconds = _chunk_seconds()
     try:
-        UUID(request_id)
+        base_uuid = UUID(request_id)
     except (ValueError, AttributeError, TypeError):
         raise VolcError("转写任务编号无效") from None
     folder = Path(current_app.config["UPLOAD_DIR"]).resolve() / "meetings"
@@ -234,11 +424,36 @@ def transcribe(audio_source: str, *, user_id: int, request_id: str, resume: bool
     if not user_id or not source.is_relative_to(folder) or not source.is_file():
         raise VolcError("找不到可供本次转写的会议录音")
     headers = {"X-Api-Resource-Id": "volc.seedasr.auc", "X-Api-Request-Id": request_id}
-    utterances = _poll(headers, timeout, resume=True) if resume else None
-    if utterances is None:
-        with private_audio_url(str(source), timeout + 900) as url:
-            _submit(url, headers, _registered_profiles(user_id))
-            utterances = _poll(headers, timeout, resume=False)
+    duration = _probe_duration(source)
+    if duration is not None and duration > chunk_seconds:
+        utterances = _transcribe_chunked(
+            source, initial_seconds=chunk_seconds, chunk_seconds=chunk_seconds,
+            base_uuid=base_uuid, base_headers=headers, timeout=timeout, user_id=user_id,
+        )
+        rows = asr_rows(utterances, _registered_profiles(user_id))
+        return {"rows": rows, "provider": "volcengine"}
+    try:
+        utterances = _poll(headers, timeout, resume=True) if resume else None
+        if utterances is None:
+            with private_audio_url(str(source), timeout + 900) as url:
+                _submit(url, headers, _registered_profiles(user_id))
+                utterances = _poll(headers, timeout, resume=False)
+    except VolcError as exc:
+        if getattr(exc, "code", None) != _SIZE_LIMIT_CODE:
+            raise
+        if duration is not None and duration <= _MIN_CHUNK_SECONDS:
+            raise
+        initial_seconds = (
+            max(_MIN_CHUNK_SECONDS, min(float(chunk_seconds), duration / 2))
+            if duration is not None
+            else float(max(_MIN_CHUNK_SECONDS, chunk_seconds // 2))
+        )
+        utterances = _transcribe_chunked(
+            source, initial_seconds=initial_seconds, chunk_seconds=chunk_seconds,
+            base_uuid=base_uuid, base_headers=headers, timeout=timeout, user_id=user_id,
+        )
+        rows = asr_rows(utterances, _registered_profiles(user_id))
+        return {"rows": rows, "provider": "volcengine"}
     # Enrollment or automatic labeling may have been revoked during a long job.
     rows = asr_rows(utterances or [], _registered_profiles(user_id))
     return {"rows": rows, "provider": "volcengine"}

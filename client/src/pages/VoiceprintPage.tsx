@@ -1,4 +1,7 @@
 import RecognitionSettings from '../components/RecognitionSettings'
+import SettingsMenu from '../components/SettingsMenu'
+import BrandLogo from '../components/BrandLogo'
+import { useBrand } from '../hooks/useBrand'
 import { useRecognition } from '../hooks/useRecognition'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -40,6 +43,7 @@ function getApiErrorMessage(err: unknown, fallback: string) {
 }
 
 export default function VoiceprintPage() {
+  const { brand } = useBrand()
   const [voiceprint, setVoiceprint] = useState<VoiceprintSettings | null>(null)
   const [speakers, setSpeakers] = useState<SpeakerProfileItem[]>([])
   const [loading, setLoading] = useState(false)
@@ -232,11 +236,9 @@ export default function VoiceprintPage() {
       <div className="bg-orb w-[560px] h-[560px] bg-cyan-200 bottom-[-150px] left-[-150px]" style={{ opacity: 0.5 }} />
 
       <header className="flex items-center justify-between px-4 sm:px-8 h-16 glass-panel sticky top-0 z-50 border-b-0 relative">
-        <div className="flex items-center gap-3">
-          <div className="size-8 bg-primary rounded-lg flex items-center justify-center shadow-lg shadow-primary/20">
-            <span className="material-symbols-outlined text-white text-xl">blur_on</span>
-          </div>
-          <h2 className="text-slate-800 text-lg font-bold tracking-tight">智能会议助手</h2>
+        <div className="flex items-center gap-3 min-w-0">
+          <BrandLogo />
+          <h2 className="text-slate-800 text-lg font-bold tracking-tight truncate">{brand.displayTitle}</h2>
         </div>
         <nav className="hidden md:flex items-center gap-8 absolute left-1/2 -translate-x-1/2">
           <Link className="text-slate-600 text-sm font-medium hover:text-primary transition-colors" to="/">
@@ -249,13 +251,16 @@ export default function VoiceprintPage() {
             声纹管理
           </span>
         </nav>
-        <Link
-          to="/meetings"
-          className="glass-button px-3 h-9 rounded-lg flex items-center gap-1.5 text-sm text-slate-600 hover:text-primary transition-colors"
-        >
-          <span className="material-symbols-outlined text-base">arrow_back</span>
-          返回
-        </Link>
+        <div className="flex items-center gap-2.5">
+          <SettingsMenu variant="glass" />
+          <Link
+            to="/meetings"
+            className="glass-button px-3 h-9 rounded-lg flex items-center gap-1.5 text-sm text-slate-600 hover:text-primary transition-colors"
+          >
+            <span className="material-symbols-outlined text-base">arrow_back</span>
+            返回
+          </Link>
+        </div>
       </header>
 
       <main className="max-w-6xl mx-auto px-3 sm:px-6 py-6">

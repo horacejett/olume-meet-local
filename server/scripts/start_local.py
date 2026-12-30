@@ -161,7 +161,7 @@ def _stop(markers, children):
     groups = _owned_groups(markers)
     groups.update(p.pid for _, p in children if p.poll() is None)
     if not groups:
-        return
+        return False
     if not children:
         print("检测到上次异常退出的本项目进程，正在回收进程组", sorted(groups))
     for sig, timeout in ((signal.SIGTERM, 8), (signal.SIGKILL, 3)):
@@ -177,23 +177,31 @@ def _stop(markers, children):
             # Only escalate against groups whose identity can still be proven.
             groups &= _owned_groups(markers) | {p.pid for _, p in children if p.poll() is None}
             if not groups:
-                return
+                return True
             time.sleep(0.2)
     raise StartupError(f"本项目旧进程尚未退出，请检查进程组 {sorted(groups)}")
 
 
-def _check_ports(services):
+def _check_ports(services, *, wait_sec=0):
     # Probe bindability, not just TCP accepts. A closing socket may not accept
     # new connections, and TIME_WAIT alone is harmless with SO_REUSEADDR.
-    for service in services:
-        with socket.socket() as probe:
-            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    deadline = time.monotonic() + max(0, wait_sec)
+    while True:
+        for service in services:
             try:
-                probe.bind(("127.0.0.1", service.port))
+                with socket.socket() as probe:
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    probe.bind(("127.0.0.1", service.port))
             except OSError:
-                raise StartupError(
-                    f"{service.name} 端口 {service.port} 被占用或无法绑定，未终止其他程序。请检查端口配置"
-                ) from None
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise StartupError(
+                        f"{service.name} 端口 {service.port} 被占用或无法绑定，未终止其他程序。请检查端口配置"
+                    ) from None
+                time.sleep(min(0.25, remaining))
+                break
+        else:
+            return
 
 
 def _app_ready(service):
@@ -279,8 +287,8 @@ def _run(services):
         locks = {layer: _lock_layer(stack, layer) for layer in sorted(layers)}
         markers = set(locks.values())
         children = []
-        _stop(markers, children)
-        _check_ports(services)
+        reclaimed = _stop(markers, children)
+        _check_ports(services, wait_sec=15 if reclaimed else 0)
         LOGS.mkdir(exist_ok=True)
         try:
             for service in services:

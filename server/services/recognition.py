@@ -7,6 +7,7 @@ from pathlib import Path
 
 from flask import current_app
 from services import volcengine, volc_stream
+from services.runtime_settings import effective_realtime_allowed, effective_realtime_default
 
 
 # Serialize HTTP saves/downgrades and the short WebSocket finalization transaction.
@@ -28,7 +29,7 @@ def enabled(name: str, default: bool = False) -> bool:
 
 
 def realtime_allowed() -> bool:
-    return enabled("REALTIME_TRANSCRIPTION_ALLOWED", True)
+    return effective_realtime_allowed()
 
 
 def recognition_options() -> dict:
@@ -38,7 +39,7 @@ def recognition_options() -> dict:
     prefer_cloud = (cloud or cloud_live) and os.getenv("RECOGNITION_ENGINE_DEFAULT", "local").strip() == "volcengine"
     return {
         "realtimeAllowed": allowed,
-        "realtimeDefault": allowed and enabled("REALTIME_TRANSCRIPTION_DEFAULT", True),
+        "realtimeDefault": allowed and effective_realtime_default(),
         "volcengineAvailable": cloud,
         "volcengineRealtimeAvailable": cloud_live,
         "defaultEngine": "volcengine" if prefer_cloud else "local",
@@ -75,7 +76,7 @@ def meeting_choices(data: dict, source: str) -> dict:
         raise ValueError("请选择实时会议或录音导入")
     # A file-only grant from an older client can never enable microphone streaming.
     live = requested if requested is not None else (
-        not cloud and source == "REALTIME" and realtime_allowed() and enabled("REALTIME_TRANSCRIPTION_DEFAULT", True)
+        not cloud and source == "REALTIME" and realtime_allowed() and effective_realtime_default()
     )
     fallback = data.get("cloudFileFallback", False)
     if type(fallback) is not bool or (fallback and not (cloud and live and volcengine.is_ready())):

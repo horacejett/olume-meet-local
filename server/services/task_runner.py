@@ -381,8 +381,8 @@ def _offline_prefer_qwen(meeting: Meeting) -> bool:
         if not raw:
             return False
         return raw in {"1", "true", "yes", "on"}
-    raw = (os.getenv("OFFLINE_ASR_USE_QWEN") or "1").strip().lower()
-    return raw in {"1", "true", "yes", "on"}
+    from services.runtime_settings import effective_offline_use_qwen
+    return effective_offline_use_qwen()
 
 
 def _wait_for_idle_streaming(app, meeting_id: int, *, max_wait_sec: float, poll_interval: float = 2.0) -> bool:
