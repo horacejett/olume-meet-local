@@ -16,7 +16,7 @@ now_epoch=$(date +%s)
 
 http_ok() {
   local url=$1 timeout_s=$2
-  curl -fsS --max-time "$timeout_s" "$url" >/dev/null 2>&1
+  curl -fsS --noproxy "*" --max-time "$timeout_s" "$url" >/dev/null 2>&1
 }
 
 active_recording() {
@@ -47,6 +47,23 @@ check_unit() {
   local unit=$1 check_kind=$2
   # Respect intentional admin stop (inactive and not failed).
   if ! systemctl is-active --quiet "$unit" && ! systemctl is-failed --quiet "$unit"; then
+    echo 0 > "$STATE_DIR/$unit.fails" 2>/dev/null || true
+    return 0
+  fi
+
+  local active_state
+  active_state=$(systemctl show -p ActiveState --value "$unit" 2>/dev/null || true)
+  if [ "$active_state" = "activating" ] || [ "$active_state" = "reloading" ]; then
+    echo 0 > "$STATE_DIR/$unit.fails" 2>/dev/null || true
+    return 0
+  fi
+
+  local start_str start_epoch age
+  start_str=$(systemctl show -p ActiveEnterTimestamp --value "$unit" 2>/dev/null || true)
+  start_epoch=$(date -d "$start_str" +%s 2>/dev/null || echo "$now_epoch")
+  case "$start_epoch" in ''|*[!0-9]*) start_epoch=$now_epoch ;; esac
+  age=$((now_epoch - start_epoch))
+  if [ "$age" -lt "${WATCHDOG_START_GRACE_SEC:-180}" ]; then
     echo 0 > "$STATE_DIR/$unit.fails" 2>/dev/null || true
     return 0
   fi
@@ -93,8 +110,7 @@ check_unit() {
   fi
 
   echo "[watchdog] restarting $unit after $fails failed checks"
-  systemctl reset-failed "$unit" >/dev/null 2>&1 || true
-  if systemctl restart "$unit"; then
+  if systemctl reset-failed "$unit" >/dev/null 2>&1 && systemctl restart --no-block "$unit"; then
     echo "$now_epoch" > "$STATE_DIR/$unit.last"
     echo 0 > "$STATE_DIR/$unit.fails"
     echo "[watchdog] restart command succeeded for $unit"

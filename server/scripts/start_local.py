@@ -264,8 +264,15 @@ def _launch(service, marker, children):
     if service.layer == "models":
         streaming = os.getenv("REALTIME_TRANSCRIPTION_ALLOWED", "1").strip().lower() in {"1", "true", "on", "yes"}
         mode = "summary" if service.name == "summary" else ("realtime" if streaming else "offline")
-        if models._wait_for_worker(proc, service.port, mode, service.timeout):
+        try:
+            startup_wait = min(service.timeout, _positive("MODEL_STARTUP_WAIT_SEC", 60))
+        except StartupError:
+            startup_wait = 60
+        if models._wait_for_worker(proc, service.port, mode, startup_wait):
             _check_children(children)
+            return
+        if proc.poll() is None:
+            print(f"{service.name} 暂未在 {startup_wait}s 内就绪，主栈继续启动；该模型进程保持运行并在后台自愈。", file=sys.stderr)
             return
     else:
         deadline = time.monotonic() + service.timeout

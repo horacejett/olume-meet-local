@@ -4,7 +4,6 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EXTERNAL_VLLM_DIR="${EXTERNAL_VLLM_DIR:-$(dirname "$REPO_DIR")}"
-NVIDIA_LIBS_DIR="${NVIDIA_LIBS_DIR:-$EXTERNAL_VLLM_DIR/nvidia-580.178.04-libs}"
 RUN_USER="${RUN_USER:-${SUDO_USER:-$(id -un)}}"
 RUN_GROUP="$(id -gn "$RUN_USER")"
 
@@ -97,7 +96,6 @@ Environment=LC_ALL=C.UTF-8
 Environment=OLUME_REPO_DIR=$REPO_DIR
 Environment=EXTERNAL_VLLM_DIR=$EXTERNAL_VLLM_DIR
 Environment=PATH=$REPO_DIR/server/.tools/node_modules/.bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-Environment=LD_LIBRARY_PATH=$NVIDIA_LIBS_DIR
 ExecStartPre=/usr/bin/python3 $REPO_DIR/deploy/cleanup_stale.py olome
 ExecStartPre=/bin/bash $REPO_DIR/deploy/wait_for_vllm.sh
 ExecStart=/bin/bash $REPO_DIR/start.sh
@@ -128,7 +126,7 @@ write_unit olome-watchdog.timer "[Unit]
 Description=Run OLume health watchdog every 30 seconds
 
 [Timer]
-OnBootSec=120s
+OnBootSec=180s
 OnUnitActiveSec=30s
 AccuracySec=5s
 Unit=olome-watchdog.service
