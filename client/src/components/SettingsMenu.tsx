@@ -9,6 +9,7 @@ interface SettingsMenuProps {
 
 const MENU_ITEMS = [
   { label: '系统配置', icon: 'tune', to: '/settings' },
+  { label: '热词表配置', icon: 'menu_book', to: '/settings/hotwords' },
   { label: '声纹管理', icon: 'record_voice_over', to: '/voiceprint' },
   { label: '渠道管理', icon: 'hub', to: '/summary?openChannelConfig=1' },
   { label: '会议总结模板管理', icon: 'article', to: '/meetings?openTemplates=1' },

@@ -10,6 +10,7 @@ import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import VoiceprintPage from './pages/VoiceprintPage'
 import SystemSettingsPage from './pages/SystemSettingsPage'
+import HotwordSettingsPage from './pages/HotwordSettingsPage'
 import BrandProvider from './components/BrandContext'
 import { authApi, isRecordingPath } from './services/api'
 
@@ -113,6 +114,14 @@ function App() {
         element={(
           <RequireAuth>
             <SystemSettingsPage />
+          </RequireAuth>
+        )}
+      />
+      <Route
+        path="/settings/hotwords"
+        element={(
+          <RequireAuth>
+            <HotwordSettingsPage />
           </RequireAuth>
         )}
       />
