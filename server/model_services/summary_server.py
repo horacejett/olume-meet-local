@@ -10,6 +10,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from difflib import SequenceMatcher
 from pathlib import Path
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
@@ -2179,12 +2180,13 @@ CORRECT_SYSTEM = (
     "你是中文 ASR 文本纠错助手。任务是把会议语音识别后的口语化中文文本里的"
     "同音字错误、字串错配、个别错别字改对。"
     "严格遵守："
-    "1) 只改明显的同音错（如 '集' 应为 '强'、'米' 应为 '没'、'徽' 应为 '家'）；"
+    "1) 只改明显的同音或近音错（如 '徽' 应为 '会'、'在平' 应为 '再在'）；"
     "2) 禁止添加原文未提及的任何信息、人物、动作、客服腔套话；"
     "3) 禁止删除口语词（嗯、啊、哦、对啊、然后）和省略号；"
     "4) 字数变化不超过 ±20%；"
-    "5) 直接输出修正后的中文文本，不加引号、不加解释、不加 Markdown。"
-    "如果原文已经准确，原样输出。"
+    "5) 严禁根据上下文语义或常识改变词义、数字或极性（例如 多/少、大/小、高/低、有/无 绝不互换），不是同音近音错绝不改；"
+    "6) 直接输出修正后的中文文本，不加引号、不加解释、不加 Markdown。"
+    "如果原文已经准确或拿不准，必须原样输出。"
 )
 
 CORRECT_PROMPT_TEMPLATE = """【会议主题】{topic}
@@ -2235,12 +2237,17 @@ def _strip_correction_output(raw: str) -> str:
     return text
 
 
+_ANTONYM_POLARITY_PAIRS = (("多", "少"), ("大", "小"), ("高", "低"), ("增", "减"), ("升", "降"))
+
+
 def _accept_correction(original: str, corrected: str) -> tuple[bool, str]:
     """对单条纠错结果做幻听守卫，返回 (accept, reject_reason)。"""
     if not corrected:
         return False, "empty"
     if corrected == original:
         return True, "unchanged"
+    if not re.search(r"[\u3400-\u9fff]", original):
+        return False, "non_chinese"
     if _CORRECT_REJECT_PATTERNS.search(corrected):
         return False, "blacklist_phrase"
     orig_len = len(original.strip())
@@ -2248,18 +2255,16 @@ def _accept_correction(original: str, corrected: str) -> tuple[bool, str]:
     if orig_len == 0:
         return False, "orig_empty"
     # 长度变化不应过大（口语纠错很少改长度）
-    if new_len > orig_len * 1.5:
+    if new_len > orig_len * 1.3:
         return False, "too_long"
-    if new_len < max(1, orig_len * 0.5):
+    if new_len < max(1, orig_len * 0.75):
         return False, "too_short"
-    # 字符差异比（粗略 Jaccard 估计，避免装 Levenshtein 依赖）
-    set_orig = set(original)
-    set_new = set(corrected)
-    inter = len(set_orig & set_new)
-    union = len(set_orig | set_new) or 1
-    jaccard = inter / union
-    if jaccard < 0.4:
-        return False, f"low_similarity:{jaccard:.2f}"
+    for a, b in _ANTONYM_POLARITY_PAIRS:
+        if original.count(a) != corrected.count(a) or original.count(b) != corrected.count(b):
+            return False, f"antonym_change:{a}/{b}"
+    ratio = SequenceMatcher(None, original, corrected).ratio()
+    if ratio < 0.88:
+        return False, f"low_similarity:{ratio:.2f}"
     return True, "ok"
 
 
@@ -2308,6 +2313,10 @@ def asr_correct():
         if not original or len(original) < short_threshold:
             # 过短文本不送 Qwen，避免无谓 RTT 和误改
             results.append({"text": original, "applied": False, "reason": "too_short"})
+            skipped += 1
+            continue
+        if not re.search(r"[\u3400-\u9fff]", original):
+            results.append({"text": original, "applied": False, "reason": "non_chinese"})
             skipped += 1
             continue
         prev_text = texts[idx - 1] if idx > 0 else ""

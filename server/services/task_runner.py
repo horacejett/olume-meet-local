@@ -698,10 +698,14 @@ def _run_offline_processing(app, meeting_id: int) -> None:
             # 控制（默认开启）；上游失败 / 超时 / 单条触发守卫都回退原文，
             # 绝不阻塞离线处理主链路，也绝不改动发言人与时间戳。
             try:
-                correct_stat = correct_transcript_rows(
-                    transcript_rows,
-                    topic=meeting.title or "会议纪要",
-                )
+                rows_for_correct = [r for r in transcript_rows if not r.get("qwen_asr_applied")]
+                if rows_for_correct:
+                    correct_stat = correct_transcript_rows(
+                        rows_for_correct,
+                        topic=meeting.title or "会议纪要",
+                    )
+                else:
+                    correct_stat = {"enabled": False, "total": 0, "accepted": 0, "rejected": 0, "skipped": 0, "reason": "qwen_asr_applied"}
                 logging.getLogger(__name__).info(
                     "[offline] meeting=%s 文本纠错完成 enabled=%s total=%d accepted=%d rejected=%d skipped=%d reason=%s",
                     meeting_id,
@@ -730,6 +734,7 @@ def _run_offline_processing(app, meeting_id: int) -> None:
                         start_ms=row["start_ms"],
                         end_ms=row["end_ms"],
                         is_highlight=False,
+                        qwen_refined=bool(row.get("qwen_asr_applied")),
                     )
                 )
             db.session.flush()
@@ -877,10 +882,14 @@ def _run_realtime_refine(app, meeting_id: int) -> None:
             # 由 REALTIME_REFINE_TEXT_CORRECT 控制（默认开启）；上游失败 / 超时 /
             # 单条触发幻听守卫都会回退原文，绝不阻塞 refine 流程本身。
             try:
-                correct_stat = correct_transcript_rows(
-                    transcript_rows,
-                    topic=meeting.title or "会议纪要",
-                )
+                rows_for_correct = [r for r in transcript_rows if not r.get("qwen_asr_applied")]
+                if rows_for_correct:
+                    correct_stat = correct_transcript_rows(
+                        rows_for_correct,
+                        topic=meeting.title or "会议纪要",
+                    )
+                else:
+                    correct_stat = {"enabled": False, "total": 0, "accepted": 0, "rejected": 0, "skipped": 0, "reason": "qwen_asr_applied"}
                 log.info(
                     "[refine] meeting=%s 文本纠错完成 enabled=%s total=%d accepted=%d rejected=%d skipped=%d reason=%s",
                     meeting_id,
@@ -912,6 +921,7 @@ def _run_realtime_refine(app, meeting_id: int) -> None:
                         start_ms=row["start_ms"],
                         end_ms=row["end_ms"],
                         is_highlight=False,
+                        qwen_refined=bool(row.get("qwen_asr_applied")),
                     )
                 )
             db.session.flush()

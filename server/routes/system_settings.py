@@ -11,7 +11,8 @@ from urllib.parse import urlsplit, urlunsplit
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required
 
-from services import runtime_settings
+from services import hotword_config, runtime_settings
+from services.asr_hotwords import load_hotword_entries
 
 system_bp = Blueprint("system", __name__)
 
@@ -160,3 +161,20 @@ def probe_system_settings():
         )
 
     return jsonify({"summary": summary, "asr": asr}), 200
+
+
+@system_bp.route("/hotwords", methods=["GET"])
+@jwt_required()
+def get_hotwords():
+    cfg = hotword_config.get_config()
+    return jsonify({**cfg, "effectiveCount": len(load_hotword_entries())}), 200
+
+
+@system_bp.route("/hotwords", methods=["PUT"])
+@jwt_required()
+def save_hotwords():
+    try:
+        cfg = hotword_config.save_config(request.get_json(silent=True))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify({**cfg, "effectiveCount": len(load_hotword_entries())}), 200

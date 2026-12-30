@@ -13,6 +13,7 @@ os.environ.update(
     RECOGNITION_ENGINE_DEFAULT="local",
 )
 os.environ["RUNTIME_SETTINGS_PATH"] = str(Path(_temporary.name) / "model_runtime_settings.json")
+os.environ["HOTWORD_CONFIG_PATH"] = str(Path(_temporary.name) / "hotword_lists.json")
 import config  # noqa: E402
 
 assert config.Config.SQLALCHEMY_DATABASE_URI == "sqlite:///:memory:"

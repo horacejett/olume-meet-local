@@ -5,7 +5,9 @@ import BrandLogo from '../components/BrandLogo'
 import { useBrand } from '../hooks/useBrand'
 import {
   brandApi,
+  hotwordApi,
   systemSettingsApi,
+  type HotwordConfig,
   type SystemSettings,
   type SystemSettingsProbeResult,
 } from '../services/api'
@@ -15,6 +17,11 @@ import {
   validateCustomerNameInput,
   validateLogoFile,
 } from '../utils/brand'
+import {
+  dedupeHotwordText,
+  downloadHotwordCsv,
+  mergeHotwordContent,
+} from '../utils/hotwords'
 import {
   DEFAULT_SYSTEM_SETTINGS,
   buildModelSettingsPayload,
@@ -84,6 +91,11 @@ export default function SystemSettingsPage() {
   const [nameNotice, setNameNotice] = useState('')
   const [brandError, setBrandError] = useState('')
   const logoInputRef = useRef<HTMLInputElement>(null)
+  const [hwConfig, setHwConfig] = useState<HotwordConfig>({ enabled: true, lists: [] })
+  const [hwLoaded, setHwLoaded] = useState(false)
+  const [hwSaving, setHwSaving] = useState(false)
+  const [hwNotice, setHwNotice] = useState('')
+  const [hwError, setHwError] = useState('')
 
   useEffect(() => {
     setCustomerNameInput(brand.customerName)
@@ -113,6 +125,82 @@ export default function SystemSettingsPage() {
   useEffect(() => {
     void loadSettings()
   }, [loadSettings])
+
+  const loadHotwords = useCallback(async () => {
+    setHwError('')
+    try {
+      const data = await hotwordApi.get()
+      setHwConfig({ enabled: data.enabled, lists: data.lists || [], effectiveCount: data.effectiveCount })
+      setHwLoaded(true)
+    } catch (err) {
+      setHwLoaded(false)
+      setHwError(getApiErrorMessage(err, '热词配置加载失败'))
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadHotwords()
+  }, [loadHotwords])
+
+  function countHotwordLines(content: string) {
+    return content.split('\n').filter((line) => line.split('#')[0].trim()).length
+  }
+
+  function updateHotwordList(id: string, patch: Partial<HotwordConfig['lists'][number]>) {
+    setHwConfig((prev) => ({
+      ...prev,
+      lists: prev.lists.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    }))
+    setHwNotice('')
+  }
+
+  function addHotwordList() {
+    const localId = `hw_${Date.now().toString(36)}`
+    setHwConfig((prev) => ({
+      ...prev,
+      lists: [
+        ...prev.lists,
+        { id: localId, name: `自定义热词表 ${prev.lists.length + 1}`, enabled: true, content: '' },
+      ],
+    }))
+    setHwNotice('')
+  }
+
+  function removeHotwordList(id: string) {
+    if (!window.confirm('确定删除这张热词表吗？保存后生效。')) return
+    setHwConfig((prev) => ({ ...prev, lists: prev.lists.filter((item) => item.id !== id) }))
+    setHwNotice('')
+  }
+
+  async function importHotwordCsv(listId: string, file: File | null) {
+    if (!file) return
+    setHwError('')
+    try {
+      const text = await file.text()
+      const target = hwConfig.lists.find((item) => item.id === listId)
+      if (!target) return
+      const merged = mergeHotwordContent(target.content, text)
+      updateHotwordList(listId, { content: merged })
+      setHwNotice(`已导入「${file.name}」并自动去重，点击“保存热词配置”生效`)
+    } catch {
+      setHwError('CSV 文件读取失败，请重试')
+    }
+  }
+
+  async function saveHotwords() {
+    setHwSaving(true)
+    setHwError('')
+    try {
+      const cleanLists = hwConfig.lists.map((item) => ({ ...item, content: dedupeHotwordText(item.content) }))
+      const saved = await hotwordApi.save({ enabled: hwConfig.enabled, lists: cleanLists })
+      setHwConfig({ enabled: saved.enabled, lists: saved.lists, effectiveCount: saved.effectiveCount })
+      setHwNotice('热词配置已保存，立即生效')
+    } catch (err) {
+      setHwError(getApiErrorMessage(err, '热词配置保存失败'))
+    } finally {
+      setHwSaving(false)
+    }
+  }
 
   function updateModelField<K extends keyof SystemSettings>(key: K, value: SystemSettings[K]) {
     setSettings((prev) => ({ ...prev, [key]: value }))
@@ -715,6 +803,145 @@ export default function SystemSettingsPage() {
               />
               <span className="relative shrink-0 w-11 h-6 rounded-full bg-slate-400 peer-checked:bg-primary peer-disabled:bg-slate-300 peer-focus-visible:ring-2 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-indigo-500 after:absolute after:top-0.5 after:left-0.5 after:w-5 after:h-5 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-full" />
             </label>
+          </div>
+        </section>
+
+        <section className="glass-panel rounded-2xl p-4 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-primary">menu_book</span>
+                <h2 className="text-lg font-bold text-slate-800">热词表配置</h2>
+              </div>
+              <p className="text-xs text-slate-500 mt-2">支持多张热词表，可任意启用一张或多张合并生效；保存后立即作用于离线转写与识别服务，无需重启。</p>
+            </div>
+            <label className={`flex items-center gap-3 shrink-0 rounded-xl bg-white/55 border border-white/80 px-4 py-3 ${hwLoaded && !hwSaving ? 'cursor-pointer' : ''}`}>
+              <span className="text-sm font-bold text-slate-800">启用热词</span>
+              <input
+                type="checkbox"
+                role="switch"
+                aria-label="启用热词"
+                checked={hwConfig.enabled}
+                disabled={!hwLoaded || hwSaving}
+                onChange={(e) => {
+                  setHwConfig((prev) => ({ ...prev, enabled: e.target.checked }))
+                  setHwNotice('')
+                }}
+                className="sr-only peer"
+              />
+              <span className="relative w-11 h-6 rounded-full bg-slate-400 peer-checked:bg-primary peer-disabled:bg-slate-300 after:absolute after:top-0.5 after:left-0.5 after:w-5 after:h-5 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-full" />
+            </label>
+          </div>
+
+          {hwError && <p className="text-xs text-red-600 font-medium">{hwError}</p>}
+          {hwNotice && <p aria-live="polite" className="text-xs text-emerald-700 font-medium">{hwNotice}</p>}
+
+          <div className={`space-y-4 ${hwConfig.enabled ? '' : 'opacity-55'}`}>
+            {hwConfig.lists.map((item) => (
+              <div key={item.id} className="rounded-xl bg-white/55 border border-white/80 p-4 space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={item.enabled}
+                      disabled={!hwLoaded || hwSaving}
+                      onChange={(e) => updateHotwordList(item.id, { enabled: e.target.checked })}
+                      className="rounded border-slate-300 text-primary focus:ring-primary"
+                    />
+                    启用此表
+                  </label>
+                  <input
+                    type="text"
+                    value={item.name}
+                    aria-label="热词表名称"
+                    disabled={!hwLoaded || hwSaving}
+                    onChange={(e) => updateHotwordList(item.id, { name: e.target.value })}
+                    placeholder="热词表名称"
+                    className="flex-1 min-w-[160px] rounded-lg border border-slate-200 bg-white/80 px-3 py-1.5 text-sm font-semibold text-slate-800 focus:border-primary focus:outline-none"
+                  />
+                  <span className="text-xs text-slate-500 shrink-0">{countHotwordLines(item.content)} 行词条</span>
+                  <button
+                    type="button"
+                    onClick={() => removeHotwordList(item.id)}
+                    disabled={!hwLoaded || hwSaving}
+                    className="px-2.5 py-1 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50"
+                  >
+                    删除
+                  </button>
+                </div>
+                <textarea
+                  rows={5}
+                  value={item.content}
+                  aria-label={`${item.name}词条`}
+                  disabled={!hwLoaded || hwSaving}
+                  onChange={(e) => updateHotwordList(item.id, { content: e.target.value })}
+                  placeholder={'每行一个热词，可附 0-100 权重（不填默认 100），支持空格、等号或逗号分隔，# 后为注释。例如：\n掘进头 100\n探放水 90'}
+                  className="w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 font-mono text-xs text-slate-700 leading-relaxed focus:border-primary focus:outline-none"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] text-slate-400">导入/编辑时支持逗号或空格分隔及可选权重，自动按词去重并保留最高权重。</p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => updateHotwordList(item.id, { content: dedupeHotwordText(item.content) })}
+                      disabled={!hwLoaded || hwSaving}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-white/70 border border-slate-200 hover:bg-white transition-colors disabled:opacity-50"
+                    >
+                      去重
+                    </button>
+                    <label className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/15 transition-colors ${!hwLoaded || hwSaving ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}>
+                      导入 CSV
+                      <input
+                        type="file"
+                        accept=".csv,.txt,text/csv,text/plain"
+                        className="hidden"
+                        disabled={!hwLoaded || hwSaving}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] || null
+                          e.target.value = ''
+                          void importHotwordCsv(item.id, file)
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => downloadHotwordCsv(item.name || '热词表', item.content)}
+                      disabled={!hwLoaded || hwSaving}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/15 transition-colors disabled:opacity-50"
+                    >
+                      导出 CSV
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+            {hwConfig.lists.length === 0 && (
+              <p className="text-xs text-slate-500 text-center py-2">暂无热词表，可点击下方“新增热词表”创建。</p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-slate-500">
+              {hwConfig.effectiveCount !== undefined ? `当前生效合并热词约 ${hwConfig.effectiveCount} 个` : ''}
+            </span>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={addHotwordList}
+                disabled={!hwLoaded || hwSaving}
+                className="px-4 py-2 rounded-xl bg-primary/10 text-primary text-xs font-bold hover:bg-primary/15 transition-all disabled:opacity-60"
+              >
+                新增热词表
+              </button>
+              <button
+                type="button"
+                onClick={() => void saveHotwords()}
+                disabled={!hwLoaded || hwSaving}
+                className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold shadow-lg shadow-primary/20 hover:bg-indigo-700 transition-all disabled:opacity-60"
+              >
+                {hwSaving ? '保存中…' : '保存热词配置'}
+              </button>
+            </div>
           </div>
         </section>
 

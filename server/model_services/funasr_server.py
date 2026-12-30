@@ -555,7 +555,7 @@ def _offline_qwen_extra_sampling() -> dict:
     return extras
 
 
-def _call_qwen_asr(wav_path: str) -> str:
+def _call_qwen_asr(wav_path: str, *, hotword_prompt: str | None = None) -> str:
     """Call Qwen3-ASR vLLM transcriptions endpoint with a WAV file."""
     with open(wav_path, "rb") as f:
         wav_bytes = f.read()
@@ -570,11 +570,11 @@ def _call_qwen_asr(wav_path: str) -> str:
     temperature = float(os.getenv("QWEN_ASR_OFFLINE_TEMPERATURE")
                         or os.getenv("QWEN_ASR_TEMPERATURE", "0.1"))
     enable_itn = _env_flag("QWEN_ASR_ENABLE_ITN", default=False)
-    qwen_hotwords = _qwen_hotwords()
     timeout = int(os.getenv("QWEN_ASR_OFFLINE_TIMEOUT_SEC", "60"))
     max_tokens = int(os.getenv("QWEN_ASR_OFFLINE_MAX_TOKENS") or "384")
     extras = _offline_qwen_extra_sampling() if vllm else {}
-    hotword_prompt = _qwen_hotword_prompt(qwen_hotwords)
+    if hotword_prompt is None:
+        hotword_prompt = _qwen_hotword_prompt(_qwen_hotwords())
 
     # vLLM Speech-to-Text 认 ``max_completion_tokens``；旧版/部分 fork 仍读 ``max_tokens``。
     # ``asr_options`` / ``extra_body`` / ``no_repeat_ngram_size`` 会被 OpenAI 协议忽略，不再下发。
@@ -1009,6 +1009,8 @@ def _transcribe_segments_with_qwen(
     """
     total = len(segments)
     success_count = 0
+    qwen_lang = (os.getenv("QWEN_ASR_LANGUAGE") or "auto").strip().lower()
+    base_hotword_prompt = _qwen_hotword_prompt(_qwen_hotwords())
     for idx, seg in enumerate(segments):
         seg_start = int(seg["start_ms"])
         seg_end = int(seg["end_ms"])
@@ -1027,6 +1029,9 @@ def _transcribe_segments_with_qwen(
             )
             continue
 
+        # 中文上下文 prompt 会干扰纯英文识别（导致空输出或句尾续写碎片），仅对中文片段下发。
+        allow_hotwords = qwen_lang.startswith("zh") or bool(re.search(r"[\u3400-\u9fff]", fallback_text))
+        seg_prompt = base_hotword_prompt if allow_hotwords else ""
         sub_texts: list[str] = []
         any_qwen_text = False
         degenerate_count = 0
@@ -1039,7 +1044,9 @@ def _transcribe_segments_with_qwen(
                 )
                 continue
             try:
-                text = _call_qwen_asr(slice_path)
+                text = _call_qwen_asr(slice_path, hotword_prompt=seg_prompt)
+                if not text and seg_prompt:
+                    text = _call_qwen_asr(slice_path, hotword_prompt="")
                 if not text:
                     continue
                 sub_dur = max(0, int(sub_end) - int(sub_start))

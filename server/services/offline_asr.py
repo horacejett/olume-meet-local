@@ -80,6 +80,7 @@ def _normalize_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "offset_ms": start_ms,
             "start_ms": start_ms,
             "end_ms": max(start_ms, end_ms),
+            "qwen_asr_applied": bool(row.get("qwen_asr_applied")),
         }
         # 保留上游可能返回的说话人嵌入向量，用于离线 SpeakerProfile 匹配。
         # 该字段是内部字段，写库时由 task_runner 自行决定是否消费/丢弃。

@@ -746,6 +746,31 @@ export const systemSettingsApi = {
   },
 }
 
+export interface HotwordListItem {
+  id: string
+  name: string
+  enabled: boolean
+  content: string
+}
+
+export interface HotwordConfig {
+  enabled: boolean
+  lists: HotwordListItem[]
+  saved?: boolean
+  effectiveCount?: number
+}
+
+export const hotwordApi = {
+  async get() {
+    const { data } = await api.get<HotwordConfig>('/system/hotwords')
+    return data
+  },
+  async save(payload: { enabled: boolean; lists: HotwordListItem[] }) {
+    const { data } = await api.put<HotwordConfig>('/system/hotwords', payload)
+    return data
+  },
+}
+
 export interface BrandInfo {
   customerName: string
   logoUrl: string

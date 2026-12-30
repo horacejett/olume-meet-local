@@ -1,4 +1,7 @@
+import { File as NodeFile } from 'node:buffer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const TestFile = (globalThis.File ?? NodeFile) as typeof File
 import api, { brandApi } from '../services/api'
 import { formatDisplayTitle, validateCustomerNameInput, validateLogoFile } from './brand'
 
@@ -23,9 +26,9 @@ describe('brand helpers', () => {
   })
 
   it('validates logo mime type and 2MB size limit', () => {
-    expect(validateLogoFile(new File(['png'], 'a.png', { type: 'image/png' }))).toBe('')
-    expect(validateLogoFile(new File(['gif'], 'a.gif', { type: 'image/gif' }))).not.toBe('')
-    expect(validateLogoFile(new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'a.png', { type: 'image/png' }))).not.toBe('')
+    expect(validateLogoFile(new TestFile(['png'], 'a.png', { type: 'image/png' }))).toBe('')
+    expect(validateLogoFile(new TestFile(['gif'], 'a.gif', { type: 'image/gif' }))).not.toBe('')
+    expect(validateLogoFile(new TestFile([new Uint8Array(2 * 1024 * 1024 + 1)], 'a.png', { type: 'image/png' }))).not.toBe('')
   })
 
   it('uploads FormData with logo field and without preset JSON content type', async () => {
@@ -41,7 +44,7 @@ describe('brand helpers', () => {
       calls.push({
         url: config.url,
         contentType,
-        hasLogo: form instanceof FormData && form.get('logo') instanceof File,
+        hasLogo: form instanceof FormData && form.get('logo') instanceof TestFile,
         timeout: config.timeout,
       })
       return {
@@ -53,7 +56,7 @@ describe('brand helpers', () => {
       }
     }
     try {
-      await brandApi.uploadLogo(new File(['img'], 'logo.png', { type: 'image/png' }))
+      await brandApi.uploadLogo(new TestFile(['img'], 'logo.png', { type: 'image/png' }))
     } finally {
       api.defaults.adapter = originalAdapter
     }

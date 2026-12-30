@@ -109,10 +109,22 @@ def _resolve_hotword_file(path: str | None = None) -> Path:
 
 
 def load_hotword_entries(*, extra: Any = None, path: str | None = None) -> list[HotwordEntry]:
-    """Load hotwords from txt file and merge request-side extras."""
+    """Load hotwords from configured lists (or txt file) and merge request-side extras."""
     file_path = _resolve_hotword_file(path)
     entries: list[HotwordEntry] = []
-    if file_path.exists():
+    use_lists = path is None and file_path.resolve() == DEFAULT_HOTWORD_FILE.resolve()
+    if use_lists:
+        from services.hotword_config import get_config
+        cfg = get_config()
+        if cfg.get("enabled", True):
+            for item in cfg.get("lists") or []:
+                if not item.get("enabled", True):
+                    continue
+                for line in str(item.get("content") or "").splitlines():
+                    parsed = _parse_hotword_line(line)
+                    if parsed:
+                        entries.append(parsed)
+    elif file_path.exists():
         for line in file_path.read_text(encoding="utf-8").splitlines():
             parsed = _parse_hotword_line(line)
             if parsed:
@@ -159,10 +171,31 @@ def qwen_hotword_options(entries: list[HotwordEntry]) -> dict[str, Any]:
 
 
 def qwen_hotword_prompt(entries: list[HotwordEntry]) -> str:
+    """Qwen/Whisper prompt 是上下文续写提示而非指令，只放短纯词表，不带权重数字或说明文字。"""
     if not entries:
         return ""
-    weighted = "、".join(f"{entry.word}({entry.weight})" for entry in entries)
-    return (
-        "请优先按以下领域热词识别同音或近音词，括号内为0-100热词权重，"
-        f"权重越高越应优先保留，不要把它们改写成常见词：{weighted}。"
-    )
+    try:
+        max_terms = max(1, int(os.getenv("QWEN_HOTWORD_PROMPT_MAX_TERMS", "30") or 30))
+    except ValueError:
+        max_terms = 30
+    try:
+        max_chars = max(20, int(os.getenv("QWEN_HOTWORD_PROMPT_MAX_CHARS", "160") or 160))
+    except ValueError:
+        max_chars = 160
+    ordered = sorted(entries, key=lambda e: getattr(e, "weight", 0) or 0, reverse=True)
+    words: list[str] = []
+    total = 0
+    for entry in ordered:
+        word = str(entry.word or "").strip()
+        if not word or word in words:
+            continue
+        add = len(word) + (1 if words else 0)
+        if words and total + add > max_chars:
+            break
+        words.append(word)
+        total += add
+        if len(words) >= max_terms:
+            break
+    if not words:
+        return ""
+    return "会议领域术语：" + "、".join(words)

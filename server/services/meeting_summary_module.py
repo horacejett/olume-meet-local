@@ -1654,7 +1654,16 @@ class MeetingSummaryModule:
                 decision_status = "not_applicable"
                 action_status = "pending"
             if kind == "todo":
-                action_status = self._source_action_status(action_status, quote)
+                if (
+                    decision_status in {"proposed", "uncertain"}
+                    or action_status == "conditional"
+                    or (not self._has_firm_action(quote) and not _EXPLICIT_DECISION_CUE.search(quote))
+                ):
+                    kind = "conclusion"
+                    decision_status = "not_applicable"
+                    action_status = "not_applicable"
+                else:
+                    action_status = self._source_action_status(action_status, quote)
             candidates.append(
                 _Candidate(
                     candidate_id="",
@@ -3750,8 +3759,8 @@ class MeetingSummaryModule:
 硬规则：
 1. evidence_quote 必须是所引用 anchor 原文中的最短连续引文，禁止改写引文；anchor_ids 必须真实存在。引文尾部若已进入错乱内容，必须在语义完整处截断。
 2. claim 可做忠实压缩，但不得新增原文没有的人名、数字、日期、方案、因果或确定程度。原文的“可能/大概/约/尚不确定”必须原样保留；“不要外泄”是要求，不能写成“已确保不外泄”。
-3. kind 只能是 conclusion、decision、todo。建议、设想、能力介绍、条件可能性不是 decision；会上明确确认继续执行的数据安全边界、操作方式等既有原则是 decision。例如“内部资料不能上传公有模型”属于继续执行的工作边界，不是普通能力介绍。
-4. todo 只收录 pending 或 in_progress 的明确业务动作。凡是原文明示“需要/还要/继续/再去”补充、确认、修正、推进的未完成工作，应归 todo，而不是仅因大家认可就归 decision。
+3. kind 只能是 conclusion、decision、todo。conclusion 指讨论中陈述的背景、事实、现状、方案选项或讨论要点（例如“招新地点有三个选择：操场、图书馆楼下……”“操场学生流动量大但天热”），即使尚未拍板也属于 conclusion。建议、设想、能力介绍、条件可能性不是 decision；会上明确确认继续执行的数据安全边界、操作方式等既有原则是 decision。
+4. todo 只收录 pending 或 in_progress 的明确业务动作（谁要去做什么具体事）。凡是原文明示“需要/还要/继续/再去”补充、确认、修正、推进的未完成工作，应归 todo；“讨论某主题”本身不是具体待办动作。
 5. “能不能、是否可以、拟、建议、可以考虑”而没有执行承诺时，action_status=conditional，不能进入 todo；“已准备、已完成、已经做过”属于 completed，不能进入 todo。聊天中的提醒、就座、离开等无明确业务对象的动作不是会议待办。
 6. 负责人和期限没有明确指派时必须为空。说话人标签、材料提供者、被提及者不自动等于负责人。
 7. decision_status 只能是 confirmed_new、confirmed_existing_principle、proposed、rejected、uncertain、not_applicable；action_status 只能是 pending、in_progress、completed、conditional、not_applicable。
