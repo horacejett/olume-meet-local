@@ -21,7 +21,7 @@ def create_app(config_name=None):
     app = Flask(__name__)
     
     if config_name is None:
-        config_name = 'default'
+        config_name = os.getenv('FLASK_ENV') or 'production'
     app.config.from_object(config[config_name])
     
     # CORS: 允许本地前端（localhost/127.0.0.1）访问

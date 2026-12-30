@@ -83,6 +83,17 @@ RECORDING_TTL_SEC = 180
 def recover_stale_recordings() -> int:
     """Disconnected captures can still be uploaded. Do not fabricate a transcript."""
     cutoff = now_china() - timedelta(seconds=RECORDING_TTL_SEC)
+    stale_filter = (
+        db.select(db.func.count())
+        .select_from(Meeting)
+        .where(
+            Meeting.source_type == "REALTIME", Meeting.status == "RECORDING",
+            Meeting.ended_at.is_(None), Meeting.recording_digest.is_(None),
+            db.or_(Meeting.recording_heartbeat.is_(None), Meeting.recording_heartbeat < cutoff),
+        )
+    )
+    if int(db.session.execute(stale_filter).scalar() or 0) == 0:
+        return 0
     count = Meeting.query.filter(
         Meeting.source_type == "REALTIME", Meeting.status == "RECORDING",
         Meeting.ended_at.is_(None), Meeting.recording_digest.is_(None),
@@ -91,7 +102,10 @@ def recover_stale_recordings() -> int:
         Meeting.status: "PAUSED", Meeting.error_code: AUDIO_UPLOAD_INCOMPLETE_CODE,
         Meeting.error_message: "录音连接已中断，请在原设备恢复或补传录音",
     }, synchronize_session="fetch")
-    db.session.commit()
+    if count:
+        db.session.commit()
+    else:
+        db.session.rollback()
     return count
 
 

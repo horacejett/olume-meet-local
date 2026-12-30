@@ -239,36 +239,39 @@ def _normalize_transcript_pk(transcript_id):
     return int(value)
 
 
-def _meeting_brief_dict(meeting):
+def _meeting_brief_dict(meeting, *, audio_files=None, speaker_names=None):
     data = meeting.to_dict()
     data['isOwner'] = meeting.user_id == int(get_jwt_identity())
-    audio_files = meeting.audio_files.order_by(AudioFile.created_at.desc()).all()
+    if audio_files is None:
+        audio_files = meeting.audio_files.order_by(AudioFile.created_at.desc()).all()
     data['audioFiles'] = [item.to_dict() for item in audio_files]
     if not data.get('audioDurationSec'):
         total_dur = sum(int(af.duration_sec or 0) for af in audio_files)
         if total_dur > 0:
             data['audioDurationSec'] = total_dur
-    speaker_rows = (
-        meeting.meeting_speakers
-        .filter(MeetingSpeaker.merged_into_speaker_id.is_(None))
-        .order_by(MeetingSpeaker.id.asc())
-        .all()
-    )
-    if speaker_rows:
-        data['speakerNames'] = [row.display_name for row in speaker_rows]
-    else:
-        speakers = (
-            db.session.query(TranscriptSegment.speaker)
-            .filter(
-                TranscriptSegment.meeting_id == meeting.id,
-                TranscriptSegment.speaker.isnot(None),
-                TranscriptSegment.speaker != '',
-            )
-            .distinct()
+    if speaker_names is None:
+        speaker_rows = (
+            meeting.meeting_speakers
+            .filter(MeetingSpeaker.merged_into_speaker_id.is_(None))
+            .order_by(MeetingSpeaker.id.asc())
             .all()
         )
-        data['speakerNames'] = [row[0] for row in speakers]
-    data['speakerCount'] = len(data['speakerNames'])
+        if speaker_rows:
+            speaker_names = [row.display_name for row in speaker_rows]
+        else:
+            speakers = (
+                db.session.query(TranscriptSegment.speaker)
+                .filter(
+                    TranscriptSegment.meeting_id == meeting.id,
+                    TranscriptSegment.speaker.isnot(None),
+                    TranscriptSegment.speaker != '',
+                )
+                .distinct()
+                .all()
+            )
+            speaker_names = [row[0] for row in speakers]
+    data['speakerNames'] = speaker_names
+    data['speakerCount'] = len(speaker_names)
     return data
 
 
@@ -340,8 +343,48 @@ def list_meetings():
     total = query.count()
     rows = query.order_by(Meeting.updated_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
 
+    audio_map: dict[int, list] = {m.id: [] for m in rows}
+    spk_rows_map: dict[int, list[str]] = {m.id: [] for m in rows}
+    if rows:
+        ids = [m.id for m in rows]
+        for af in AudioFile.query.filter(AudioFile.meeting_id.in_(ids)).order_by(AudioFile.created_at.desc()).all():
+            if af.meeting_id in audio_map:
+                audio_map[af.meeting_id].append(af)
+        for ms in MeetingSpeaker.query.filter(
+            MeetingSpeaker.meeting_id.in_(ids),
+            MeetingSpeaker.merged_into_speaker_id.is_(None),
+        ).order_by(MeetingSpeaker.id.asc()).all():
+            if ms.meeting_id in spk_rows_map:
+                spk_rows_map[ms.meeting_id].append(ms.display_name)
+
+    speaker_names_map: dict[int, list[str]] = {}
+    missing_spk_ids = []
+    for m in rows:
+        names = spk_rows_map.get(m.id) or []
+        if names:
+            speaker_names_map[m.id] = names
+        else:
+            missing_spk_ids.append(m.id)
+            speaker_names_map[m.id] = []
+    if missing_spk_ids:
+        for mid, spk in (
+            db.session.query(TranscriptSegment.meeting_id, TranscriptSegment.speaker)
+            .filter(
+                TranscriptSegment.meeting_id.in_(missing_spk_ids),
+                TranscriptSegment.speaker.isnot(None),
+                TranscriptSegment.speaker != '',
+            )
+            .distinct()
+            .all()
+        ):
+            if spk not in speaker_names_map.get(mid, []):
+                speaker_names_map.setdefault(mid, []).append(spk)
+
     return jsonify({
-        'items': [_meeting_brief_dict(item) for item in rows],
+        'items': [
+            _meeting_brief_dict(item, audio_files=audio_map.get(item.id, []), speaker_names=speaker_names_map.get(item.id, []))
+            for item in rows
+        ],
         'page': page,
         'pageSize': page_size,
         'total': total,

@@ -1056,7 +1056,7 @@ server: {
 | 变量 | 默认 | 作用 |
 |---|---|---|
 | `SECRET_KEY` | 必填 | Flask session |
-| `FLASK_ENV` | `development` | 开发/生产 |
+| `FLASK_ENV` | `production` | 开发/生产（production 下关闭 SQLALCHEMY_ECHO 减少日志开销） |
 | `SQLITE_DB_PATH` | `meeting_assistant.db` | 数据库文件，支持绝对路径 |
 | `JWT_SECRET_KEY` | 必填 | JWT 签名密钥 |
 | `CORS_ORIGINS` | — | 追加 CORS 白名单（逗号分隔） |

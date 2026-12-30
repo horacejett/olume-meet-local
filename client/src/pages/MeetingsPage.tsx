@@ -1,8 +1,9 @@
 import { hasFinishedRecording } from '../utils/recognition'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { meetingApi, summaryApi, type Meeting, type SummaryPayload } from '../services/api'
-import SummaryTemplateManager from '../components/SummaryTemplateManager'
+
+const SummaryTemplateManager = lazy(() => import('../components/SummaryTemplateManager'))
 import SettingsMenu from '../components/SettingsMenu'
 import BrandLogo from '../components/BrandLogo'
 import { useBrand } from '../hooks/useBrand'
@@ -668,7 +669,11 @@ export default function MeetingsPage() {
           </div>
         </>
       )}
-      <SummaryTemplateManager open={showSummaryTemplateManager} onClose={() => setShowSummaryTemplateManager(false)} />
+      {showSummaryTemplateManager && (
+        <Suspense fallback={null}>
+          <SummaryTemplateManager open onClose={() => setShowSummaryTemplateManager(false)} />
+        </Suspense>
+      )}
     </div>
   )
 }
