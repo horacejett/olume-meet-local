@@ -341,13 +341,13 @@ def _extract_json(text: str) -> dict | None:
         pass
 
     for candidate in _iter_json_object_candidates(text):
-        repaired = _repair_json_candidate(candidate)
-        for payload in (candidate, repaired):
+        repaired_list = _repair_json_candidates(candidate)
+        for payload in (candidate, *repaired_list):
             if not payload:
                 continue
             try:
                 parsed = json.loads(payload)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, TypeError):
                 continue
             if isinstance(parsed, dict):
                 return parsed
@@ -396,15 +396,12 @@ def _iter_json_object_candidates(text: str) -> list[str]:
     return candidates
 
 
-def _repair_json_candidate(text: str) -> str | None:
-    """Best-effort repair for truncated or lightly malformed JSON objects."""
-    if not text or "{" not in text:
-        return None
-    repaired = re.sub(r",\s*([}\]])", r"\1", text)
+def _close_json_fragment(fragment: str) -> str:
+    fragment = re.sub(r",\s*([}\]])", r"\1", fragment)
     quote_count = 0
     escaped = False
     stack: list[str] = []
-    for char in repaired:
+    for char in fragment:
         if escaped:
             escaped = False
             continue
@@ -422,15 +419,36 @@ def _repair_json_candidate(text: str) -> str | None:
             stack.pop()
         elif char == "]" and stack and stack[-1] == "[":
             stack.pop()
+    out = fragment
     if quote_count % 2 == 1:
-        repaired += '"'
+        out += '"'
     closers = {"{": "}", "[": "]"}
     while stack:
-        repaired += closers[stack.pop()]
-    repaired = re.sub(r",\s*([}\]])", r"\1", repaired)
-    if repaired == text:
-        return None
-    return repaired
+        out += closers[stack.pop()]
+    return re.sub(r",\s*([}\]])", r"\1", out)
+
+
+def _repair_json_candidates(text: str) -> list[str]:
+    """返回多个候选修复串：先试末尾补齐，截在半个字段/元素时再回退到最近完整边界。"""
+    if not text or "{" not in text:
+        return []
+    results: list[str] = []
+    direct = _close_json_fragment(text)
+    if direct and direct != text:
+        results.append(direct)
+    cuts = [m.start() for m in re.finditer(r"[,}\]]", text)]
+    for pos in reversed(cuts[-120:]):
+        closed = _close_json_fragment(text[:pos])
+        if closed and closed not in results:
+            results.append(closed)
+        if len(results) >= 50:
+            break
+    return results
+
+
+def _repair_json_candidate(text: str) -> str | None:
+    repaired = _repair_json_candidates(text)
+    return repaired[0] if repaired else None
 
 
 def _get_tf_components():
@@ -663,6 +681,7 @@ def _call_transformers(
     *,
     enable_thinking: bool | None = None,
     system_prompt: str | None = None,
+    temperature_override: float | None = None,
 ) -> str:
     """调用 Qwen3.5-4B 生成文本。
 
@@ -690,6 +709,8 @@ def _call_transformers(
             default_max_tokens = int(os.getenv("SUMMARY_TRANSFORMERS_MAX_NEW_TOKENS", "1024"))
             temperature = float(os.getenv("SUMMARY_TRANSFORMERS_TEMPERATURE", "0.3"))
             top_p = float(os.getenv("SUMMARY_TRANSFORMERS_TOP_P", "0.9"))
+        if temperature_override is not None:
+            temperature = float(temperature_override)
         max_new_tokens = (
             max_new_tokens_override if max_new_tokens_override is not None else default_max_tokens
         )
@@ -701,7 +722,7 @@ def _call_transformers(
         return _remote_openai_chat(
             messages,
             max_tokens=max_new_tokens,
-            temperature=temperature if do_sample else 1.0,
+            temperature=temperature if do_sample else 0.0,
             top_p=top_p if do_sample else 1.0,
             enable_thinking=enable_thinking,
             timeout=float(timeout),
@@ -767,6 +788,9 @@ def _call_transformers(
         top_p = float(os.getenv("SUMMARY_TRANSFORMERS_TOP_P", "0.9"))
         top_k_raw = os.getenv("SUMMARY_TRANSFORMERS_TOP_K", "")
 
+    if temperature_override is not None:
+        temperature = float(temperature_override)
+
     max_new_tokens = (
         max_new_tokens_override
         if max_new_tokens_override is not None
@@ -812,15 +836,42 @@ class _LocalStructuredGenerationAdapter:
 
     def generate(self, stage: str, prompt: str, max_output_tokens: int) -> dict:
         primary_thinking = _resolve_summary_primary_thinking()
+        timeout_sec = int(os.getenv("LOCAL_MODEL_TIMEOUT_SEC", "45"))
         raw = _call_transformers(
             prompt,
-            timeout=int(os.getenv("LOCAL_MODEL_TIMEOUT_SEC", "45")),
+            timeout=timeout_sec,
             max_new_tokens_override=max_output_tokens,
             enable_thinking=primary_thinking,
         )
         parsed = _extract_json(raw)
         if isinstance(parsed, dict):
             return parsed
+
+        if not primary_thinking:
+            try:
+                max_retries = max(0, min(4, int(os.getenv("SUMMARY_JSON_PARSE_RETRIES") or "2")))
+            except ValueError:
+                max_retries = 2
+            for attempt in range(1, max_retries + 1):
+                logger.warning(
+                    "[summary:%s] 第 %d 次 JSON 解析失败 (raw_chars=%d)，进行第 %d/%d 次贪心重试",
+                    stage, attempt, len(raw or ""), attempt, max_retries,
+                )
+                try:
+                    raw = _call_transformers(
+                        prompt,
+                        timeout=timeout_sec,
+                        max_new_tokens_override=max_output_tokens,
+                        enable_thinking=False,
+                        temperature_override=0.0,
+                    )
+                except Exception as retry_exc:
+                    logger.warning("[summary:%s] 第 %d 次贪心重试调用异常: %s", stage, attempt, retry_exc)
+                    continue
+                parsed = _extract_json(raw)
+                if isinstance(parsed, dict):
+                    logger.info("[summary:%s] 第 %d 次贪心重试成功恢复 JSON", stage, attempt)
+                    return parsed
 
         # 默认关：thinking 重试可达 SUMMARY_THINKING_MAX_NEW_TOKENS（常 8192），
         # 在六调用账本 + 共卡 GPU 上极易拖过 SUMMARY_HTTP_TIMEOUT_SEC（会议 327/328）。
