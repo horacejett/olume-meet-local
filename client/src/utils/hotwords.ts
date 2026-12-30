@@ -62,18 +62,30 @@ export function formatHotwordLines(entries: Iterable<ParsedHotword>): string {
 }
 
 export function dedupeHotwordText(text: string): string {
-  const maxWeights = new Map(parseHotwordEntries(text).map((e) => [e.word, e.weight]))
+  const normalized = (text || '').replace(/\uFEFF/g, '').replace(/[，、]/g, ',')
+  const maxWeights = new Map(parseHotwordEntries(normalized).map((e) => [e.word, e.weight]))
+  const notes = new Map<string, string>()
+  for (const rawLine of normalized.split(/\r?\n/)) {
+    const s = rawLine.trim()
+    if (!s || s.startsWith('#') || !s.includes('#')) continue
+    const note = s.split('#')[1].trim()
+    for (const entry of parseLineEntries(s)) {
+      if (note && !notes.has(entry.word)) notes.set(entry.word, note)
+    }
+  }
   const emitted = new Set<string>()
   const lines: string[] = []
-  for (const rawLine of (text || '').replace(/\uFEFF/g, '').split(/\r?\n/)) {
+  for (const rawLine of normalized.split(/\r?\n/)) {
     if (rawLine.trim().startsWith('#')) {
       lines.push(rawLine.trim())
       continue
     }
-    for (const entry of parseLineEntries(rawLine.replace(/[，、]/g, ','))) {
+    for (const entry of parseLineEntries(rawLine)) {
       if (emitted.has(entry.word)) continue
       emitted.add(entry.word)
-      lines.push(`${entry.word} ${maxWeights.get(entry.word) ?? entry.weight}`)
+      const row = `${entry.word} ${maxWeights.get(entry.word) ?? entry.weight}`
+      const note = notes.get(entry.word)
+      lines.push(note ? `${row}  # ${note}` : row)
     }
   }
   return lines.join('\n').trim()

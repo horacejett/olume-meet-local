@@ -45,6 +45,7 @@ def _dedupe_content(content: str) -> str:
 
     raw_lines = (content or "").splitlines()
     max_weights: dict[str, int] = {}
+    notes: dict[str, str] = {}
     for line in raw_lines:
         stripped = line.strip()
         if stripped.startswith("#"):
@@ -54,6 +55,10 @@ def _dedupe_content(content: str) -> str:
             continue
         if parsed.word not in max_weights or parsed.weight > max_weights[parsed.word]:
             max_weights[parsed.word] = parsed.weight
+        if "#" in stripped:
+            note = stripped.split("#", 1)[1].strip()
+            if note and parsed.word not in notes:
+                notes[parsed.word] = note
     out: list[str] = []
     emitted: set[str] = set()
     for line in raw_lines:
@@ -65,7 +70,10 @@ def _dedupe_content(content: str) -> str:
         if not parsed or parsed.word in emitted:
             continue
         emitted.add(parsed.word)
-        out.append(f"{parsed.word} {max_weights[parsed.word]}")
+        row = f"{parsed.word} {max_weights[parsed.word]}"
+        if notes.get(parsed.word):
+            row = f"{row}  # {notes[parsed.word]}"
+        out.append(row)
     return "\n".join(out)
 
 

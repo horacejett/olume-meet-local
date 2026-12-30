@@ -170,18 +170,7 @@ def qwen_hotword_options(entries: list[HotwordEntry]) -> dict[str, Any]:
     }
 
 
-def qwen_hotword_prompt(entries: list[HotwordEntry]) -> str:
-    """Qwen/Whisper prompt 是上下文续写提示而非指令，只放短纯词表，不带权重数字或说明文字。"""
-    if not entries:
-        return ""
-    try:
-        max_terms = max(1, int(os.getenv("QWEN_HOTWORD_PROMPT_MAX_TERMS", "30") or 30))
-    except ValueError:
-        max_terms = 30
-    try:
-        max_chars = max(20, int(os.getenv("QWEN_HOTWORD_PROMPT_MAX_CHARS", "160") or 160))
-    except ValueError:
-        max_chars = 160
+def _top_hotword_words(entries: list[HotwordEntry], max_terms: int, max_chars: int) -> list[str]:
     ordered = sorted(entries, key=lambda e: getattr(e, "weight", 0) or 0, reverse=True)
     words: list[str] = []
     total = 0
@@ -196,6 +185,40 @@ def qwen_hotword_prompt(entries: list[HotwordEntry]) -> str:
         total += add
         if len(words) >= max_terms:
             break
+    return words
+
+
+def qwen_hotword_prompt(entries: list[HotwordEntry], *, mode: str | None = None) -> str:
+    """Qwen/Whisper prompt 是上下文续写而非指令：默认一句自然场景句（少词无权重），可切词表或关闭。"""
+    resolved_mode = (mode or os.getenv("QWEN_HOTWORD_PROMPT_MODE", "scene")).strip().lower()
+    if resolved_mode in ("off", "none", "0", "false") or not entries:
+        return ""
+    if resolved_mode != "terms":
+        custom = (os.getenv("QWEN_HOTWORD_SCENE_TEXT") or "").strip()
+        if custom:
+            return custom[:240]
+        try:
+            scene_max_terms = max(1, int(os.getenv("QWEN_HOTWORD_SCENE_MAX_TERMS", "8") or 8))
+        except ValueError:
+            scene_max_terms = 8
+        try:
+            scene_max_chars = max(20, int(os.getenv("QWEN_HOTWORD_SCENE_MAX_CHARS", "120") or 120))
+        except ValueError:
+            scene_max_chars = 120
+        words = _top_hotword_words(entries, scene_max_terms, scene_max_chars)
+        if not words:
+            return ""
+        return f"以下是一段中文会议录音，讨论内容与{'、'.join(words)}等行业话题相关。"
+
+    try:
+        max_terms = max(1, int(os.getenv("QWEN_HOTWORD_PROMPT_MAX_TERMS", "30") or 30))
+    except ValueError:
+        max_terms = 30
+    try:
+        max_chars = max(20, int(os.getenv("QWEN_HOTWORD_PROMPT_MAX_CHARS", "160") or 160))
+    except ValueError:
+        max_chars = 160
+    words = _top_hotword_words(entries, max_terms, max_chars)
     if not words:
         return ""
     return "会议领域术语：" + "、".join(words)

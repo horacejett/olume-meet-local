@@ -14,11 +14,11 @@ describe('hotwords csv/space parsing and dedup', () => {
     expect(map.size).toBe(6)
   })
 
-  it('deduplicates keeping highest weight and preserves section comments', () => {
-    const text = '# 煤矿组\n掘进头 80 # 注释\n掘进头 95\n探放水 88\n探放水 70\n'
+  it('deduplicates keeping highest weight and preserves section/inline comments', () => {
+    const text = '# 煤矿组\n掘进头 80 # 常错注释\n掘进头 95\n探放水 88\n探放水 70\n'
     const out = dedupeHotwordText(text)
     expect(out).toContain('# 煤矿组')
-    expect(out.split('\n').filter((l) => l.startsWith('掘进头'))).toEqual(['掘进头 95'])
+    expect(out.split('\n').filter((l) => l.startsWith('掘进头'))).toEqual(['掘进头 95  # 常错注释'])
     expect(out.split('\n').filter((l) => l.startsWith('探放水'))).toEqual(['探放水 88'])
   })
 

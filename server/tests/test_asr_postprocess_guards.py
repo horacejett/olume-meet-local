@@ -8,14 +8,22 @@ from services.asr_hotwords import qwen_hotword_prompt
 from services.meeting_summary_module import MeetingSummaryModule
 
 
-def test_hotword_prompt_has_no_weights_or_long_instruction(monkeypatch):
+def test_hotword_prompt_modes(monkeypatch):
     monkeypatch.delenv("QWEN_HOTWORD_PROMPT_MAX_TERMS", raising=False)
     monkeypatch.delenv("QWEN_HOTWORD_PROMPT_MAX_CHARS", raising=False)
+    monkeypatch.delenv("QWEN_HOTWORD_SCENE_TEXT", raising=False)
     entries = [HotwordEntry(word=f"术语{i}", weight=100 - i) for i in range(50)]
-    prompt = qwen_hotword_prompt(entries)
-    assert "(" not in prompt and "权重" not in prompt and "请优先" not in prompt
-    assert len(prompt) <= 170
-    assert prompt.startswith("会议领域术语：")
+    terms_prompt = qwen_hotword_prompt(entries, mode="terms")
+    assert "(" not in terms_prompt and "权重" not in terms_prompt and "请优先" not in terms_prompt
+    assert len(terms_prompt) <= 170 and terms_prompt.startswith("会议领域术语：")
+
+    scene_prompt = qwen_hotword_prompt(entries, mode="scene")
+    assert scene_prompt.startswith("以下是一段中文会议录音") and scene_prompt.endswith("相关。")
+    assert "(" not in scene_prompt and "术语8、" not in scene_prompt
+    assert qwen_hotword_prompt(entries, mode="off") == ""
+
+    monkeypatch.setenv("QWEN_HOTWORD_PROMPT_MODE", "scene")
+    assert qwen_hotword_prompt(entries) == scene_prompt
 
 
 def test_english_segment_skips_hotword_prompt(tmp_path, monkeypatch):
