@@ -837,13 +837,19 @@ class _LocalStructuredGenerationAdapter:
     def generate(self, stage: str, prompt: str, max_output_tokens: int) -> dict:
         primary_thinking = _resolve_summary_primary_thinking()
         timeout_sec = int(os.getenv("LOCAL_MODEL_TIMEOUT_SEC", "45"))
-        raw = _call_transformers(
-            prompt,
-            timeout=timeout_sec,
-            max_new_tokens_override=max_output_tokens,
-            enable_thinking=primary_thinking,
-        )
-        parsed = _extract_json(raw)
+        raw = ""
+        init_exc: Exception | None = None
+        try:
+            raw = _call_transformers(
+                prompt,
+                timeout=timeout_sec,
+                max_new_tokens_override=max_output_tokens,
+                enable_thinking=primary_thinking,
+            )
+        except Exception as exc:
+            init_exc = exc
+            logger.warning("[summary:%s] 首次模型调用异常，转入贪心重试: %s", stage, exc)
+        parsed = _extract_json(raw) if raw else None
         if isinstance(parsed, dict):
             return parsed
 
@@ -982,12 +988,17 @@ def _generate_evidence_summary(
 ) -> SummaryOutcome:
     target_chars = int(os.getenv("SUMMARY_LEDGER_CHUNK_TARGET_CHARS", "2000"))
     max_chars = int(os.getenv("SUMMARY_LEDGER_CHUNK_MAX_CHARS", "2600"))
+    try:
+        overlap = max(0, int(os.getenv("SUMMARY_CHUNK_OVERLAP_ANCHORS", "1") or 0))
+    except ValueError:
+        overlap = 1
     module = MeetingSummaryModule(
         _LocalStructuredGenerationAdapter(),
         chunk_target_chars=target_chars,
         chunk_max_chars=max_chars,
         model_call_budget=_summary_model_call_budget(),
         six_call_max_output_tokens=_summary_ledger_max_new_tokens(),
+        chunk_overlap_anchors=overlap,
     )
     outcome = module.summarize(
         SummaryRequest(
@@ -996,7 +1007,85 @@ def _generate_evidence_summary(
             summary_template=_evidence_summary_template(summary_template, scope),
         )
     )
-    return _fallback_empty_evidence_summary(outcome, title, transcripts, summary_template, scope)
+    final_outcome = _fallback_empty_evidence_summary(outcome, title, transcripts, summary_template, scope)
+    if scope == "full":
+        final_outcome = _ensure_semantic_topic_on_outcome(final_outcome)
+    return final_outcome
+
+
+def _is_auto_meeting_title(title: str) -> bool:
+    t = (title or "").strip()
+    return not t or t == "会议纪要" or bool(re.fullmatch(r"会议\d{14}", t))
+
+
+def _ensure_semantic_topic_on_outcome(outcome: SummaryOutcome) -> SummaryOutcome:
+    if not isinstance(getattr(outcome, "summary", None), dict):
+        return outcome
+    summary = dict(outcome.summary)
+    if not _is_auto_meeting_title(str(summary.get("topic") or "")) or not _summary_has_body(summary):
+        return outcome
+    conclusions = [str(x).strip() for x in (summary.get("conclusions") or []) if str(x).strip()]
+    decisions = [str(x).strip() for x in (summary.get("decisions") or []) if str(x).strip()]
+    todos = [
+        str(x.get("title") or "").strip() if isinstance(x, dict) else str(x).strip()
+        for x in (summary.get("todos") or [])
+    ]
+    material = "；".join((conclusions + decisions + todos)[:6])[:1200]
+    topic = ""
+    try:
+        raw = _call_transformers(
+            "请根据以下会议要点，用不超过30个字概括会议的核心主题（如“陕西历史博物馆参观讲解”或“新生社团招新讨论”）。"
+            "只输出一句主题短语，不要引号、不要句号结尾、不要解释。\n\n会议要点：" + material,
+            timeout=int(os.getenv("LOCAL_MODEL_TIMEOUT_SEC", "120")),
+            max_new_tokens_override=64,
+            enable_thinking=False,
+            temperature_override=0.0,
+        )
+        candidate = re.sub(r"^[\s\"'“”「」]+|[\s\"'“”。；;，,]+$", "", (raw or "").strip().splitlines()[0] if (raw or "").strip() else "")
+        if 2 <= len(candidate) <= 40 and "{" not in candidate:
+            topic = candidate
+    except Exception as exc:
+        logger.warning("[summary] 语义主题提取失败，使用结论首句回退: %s", exc)
+    if not topic and conclusions:
+        topic = re.split(r"[，,。；;]", conclusions[0])[0].strip()[:28]
+    if not topic:
+        return outcome
+    summary["topic"] = topic
+    return SummaryOutcome(summary=summary, quality=outcome.quality, metadata=outcome.metadata)
+
+
+def _is_latin_dominant_transcripts(transcripts: list) -> bool:
+    text = "".join(str(r.get("content") or r.get("text") or "") for r in (transcripts or []) if isinstance(r, dict))
+    letters = sum(1 for ch in text if ch.isalpha())
+    if letters < 20:
+        return False
+    ascii_alpha = sum(1 for ch in text if ('a' <= ch.lower() <= 'z'))
+    return ascii_alpha / max(1, letters) > 0.8
+
+
+def _summary_body_stats(summary: dict | None) -> tuple[int, int]:
+    if not isinstance(summary, dict):
+        return 0, 0
+    con = [str(x).strip() for x in (summary.get("conclusions") or []) if str(x).strip()]
+    dec = [str(x).strip() for x in (summary.get("decisions") or []) if str(x).strip()]
+    todos = []
+    for item in summary.get("todos") or []:
+        t = str(item.get("title") or "").strip() if isinstance(item, dict) else str(item).strip()
+        if t:
+            todos.append(t)
+    all_texts = con + dec + todos
+    return len(all_texts), sum(len(t) for t in all_texts)
+
+
+def _summary_is_thin(summary: dict | None, transcripts: list) -> bool:
+    transcript_chars = 0
+    for row in transcripts or []:
+        if isinstance(row, dict):
+            transcript_chars += len(str(row.get("content") or row.get("text") or "").strip())
+    if transcript_chars < 800:
+        return False
+    items, chars = _summary_body_stats(summary)
+    return items <= 2 or chars < max(150, int(transcript_chars * 0.12))
 
 
 def _fallback_empty_evidence_summary(
@@ -1006,27 +1095,53 @@ def _fallback_empty_evidence_summary(
     summary_template: dict | None,
     scope: str,
 ) -> SummaryOutcome:
-    """Realtime ASR often fails the evidence ledger; keep a usable prompt summary instead of 422."""
+    """账本为空或明显过度精简时，用详细提示词总结补充；兜底失败不影响已有账本结果。"""
     summary = outcome.summary if isinstance(getattr(outcome, "summary", None), dict) else None
-    if summary is None or _summary_has_body(summary) or not transcripts:
+    if not transcripts:
         return outcome
-    logger.warning("[summary] 证据账本无可用结论/决策/待办，回退到提示词总结")
-    fallback_summary = _generate_summary_from_transcripts(
-        title,
-        transcripts,
-        summary_template,
-        scope=scope,
+    has_body = _summary_has_body(summary) if summary is not None else False
+    latin_transcript = _is_latin_dominant_transcripts(transcripts)
+    is_thin = has_body and (latin_transcript or _summary_is_thin(summary, transcripts))
+    if summary is None and not has_body:
+        return outcome
+    if has_body and not is_thin:
+        return outcome
+    logger.warning(
+        "[summary] 证据账本%s，调用详细提示词总结补充 (items/chars=%s)",
+        "无可用结论/决策/待办" if not has_body else "结果偏少",
+        _summary_body_stats(summary) if summary is not None else (0, 0),
     )
+    try:
+        fallback_summary = _generate_summary_from_transcripts(
+            title,
+            transcripts,
+            summary_template,
+            scope=scope,
+        )
+    except Exception as exc:
+        logger.warning("[summary] 详细提示词兜底异常，保留原账本结果: %s", exc)
+        if has_body:
+            return outcome
+        raise
     if not _summary_has_body(fallback_summary):
+        return outcome
+    ledger_score = (_summary_body_stats(summary)[1] + 50 * _summary_body_stats(summary)[0]) if summary else 0
+    fallback_score = _summary_body_stats(fallback_summary)[1] + 50 * _summary_body_stats(fallback_summary)[0]
+    if has_body and not is_thin:
+        return outcome
+    if has_body and not latin_transcript and fallback_score <= ledger_score:
         return outcome
     quality = dict(outcome.quality or {}) if isinstance(getattr(outcome, "quality", None), dict) else {}
     issues = [str(item) for item in (quality.get("issues") or []) if str(item) != "no_valid_evidence"]
     warnings = [str(item) for item in (quality.get("warnings") or [])]
     if "legacy_prompt_fallback" not in warnings:
         warnings.append("legacy_prompt_fallback")
+    if is_thin and "thin_summary_prompt_fallback" not in warnings:
+        warnings.append("thin_summary_prompt_fallback")
     quality["issues"] = issues
     quality["warnings"] = warnings
-    quality["status"] = "review_required"
+    if not has_body:
+        quality["status"] = "review_required"
     metadata = dict(outcome.metadata or {}) if isinstance(getattr(outcome, "metadata", None), dict) else {}
     pipeline = str(metadata.get("pipeline") or "evidence_ledger")
     metadata["pipeline"] = f"{pipeline}+prompt_fallback"
@@ -1208,17 +1323,38 @@ def _generate_summary_from_transcripts(
         + SUMMARY_QUALITY_INSTRUCTIONS
     )
     primary_thinking = _resolve_summary_primary_thinking()
-    raw = _call_transformers(prompt, timeout=timeout, enable_thinking=primary_thinking)
+    try:
+        full_max_tokens = max(1024, int(os.getenv("SUMMARY_FULL_SUMMARY_MAX_NEW_TOKENS") or "4096"))
+    except ValueError:
+        full_max_tokens = 4096
+    raw = _call_transformers(
+        prompt,
+        timeout=timeout,
+        max_new_tokens_override=full_max_tokens,
+        enable_thinking=primary_thinking,
+    )
     all_obj = _extract_json(raw)
 
     fallback_thinking_enabled = _env_flag("SUMMARY_FALLBACK_ENABLE_THINKING", False)
     if (not _summary_has_meaningful_fields(all_obj)) and fallback_thinking_enabled and (not primary_thinking):
         logger.info("[summary] 主路径解析不稳定，启用 thinking fallback 重试一次")
-        raw_fallback = _call_transformers(prompt, timeout=timeout, enable_thinking=True)
+        raw_fallback = _call_transformers(prompt, timeout=timeout, max_new_tokens_override=full_max_tokens, enable_thinking=True)
         fallback_obj = _extract_json(raw_fallback)
         if _summary_has_meaningful_fields(fallback_obj):
             all_obj = fallback_obj
             raw = raw_fallback
+    if all_obj is None and not primary_thinking:
+        for _attempt in range(2):
+            raw = _call_transformers(
+                prompt,
+                timeout=timeout,
+                max_new_tokens_override=full_max_tokens,
+                enable_thinking=False,
+                temperature_override=0.0,
+            )
+            all_obj = _extract_json(raw)
+            if all_obj is not None:
+                break
 
     if not _summary_has_meaningful_fields(all_obj):
         all_obj = {"topic": title, "conclusions": [raw[:200]], "decisions": [], "todos": []}

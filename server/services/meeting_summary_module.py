@@ -277,6 +277,7 @@ class MeetingSummaryModule:
         chunk_max_chars: int = 2600,
         model_call_budget: int | None = None,
         six_call_max_output_tokens: int = 4096,
+        chunk_overlap_anchors: int = 0,
     ) -> None:
         if model_call_budget not in {None, 6}:
             raise ValueError("model_call_budget currently supports only 6")
@@ -285,6 +286,7 @@ class MeetingSummaryModule:
         self._chunk_max_chars = chunk_max_chars
         self._model_call_budget = model_call_budget
         self._six_call_max_output_tokens = six_call_max_output_tokens
+        self._chunk_overlap_anchors = max(0, int(chunk_overlap_anchors or 0))
 
     def summarize(self, request: SummaryRequest) -> SummaryOutcome:
         anchors = self._anchor_transcripts(request.transcripts)
@@ -1299,8 +1301,9 @@ class MeetingSummaryModule:
             )
             if should_flush:
                 chunks.append(current)
-                current = []
-                used = 0
+                overlap = min(self._chunk_overlap_anchors, max(0, len(current) - 1))
+                current = list(current[-overlap:]) if overlap > 0 else []
+                used = sum(len(a.text) + 35 for a in current)
             current.append(anchor)
             used += size
         if current:
@@ -1576,6 +1579,7 @@ class MeetingSummaryModule:
     ) -> list[_Candidate]:
         candidates: list[_Candidate] = []
         seen_evidence: set[tuple[str, tuple[str, ...], str]] = set()
+        seen_quote_anchors: dict[tuple[str, str], list[set[str]]] = {}
         for raw in raw_candidates:
             anchor_ids = raw.get("anchor_ids") or []
             if not isinstance(anchor_ids, list):
@@ -1622,6 +1626,13 @@ class MeetingSummaryModule:
             evidence_key = (kind, tuple(anchor_ids), self._compact_text(quote))
             if evidence_key in seen_evidence:
                 continue
+            quote_key = (kind, self._compact_text(quote))
+            prev_sets = seen_quote_anchors.get(quote_key, [])
+            cur_set = set(anchor_ids)
+            if any(cur_set.issubset(s) for s in prev_sets):
+                seen_evidence.add(evidence_key)
+                continue
+            seen_quote_anchors[quote_key] = prev_sets + [cur_set]
             seen_evidence.add(evidence_key)
 
             owner = str(raw.get("owner") or "").strip()
@@ -1763,6 +1774,17 @@ class MeetingSummaryModule:
                 text = str(raw.get("text") or "").strip()
                 if not candidate_ids or not text:
                     continue
+                if field == "conclusion" and len(candidate_ids) >= 3:
+                    for cid in candidate_ids:
+                        items.append(
+                            _DraftItem(
+                                item_id=f"{field}:{len(items) + 1:03d}",
+                                field=field,
+                                candidate_ids=[cid],
+                                text=known[cid].claim,
+                            )
+                        )
+                    continue
                 items.append(
                     _DraftItem(
                         item_id=f"{field}:{len(items) + 1:03d}",
@@ -1779,7 +1801,7 @@ class MeetingSummaryModule:
         field: str,
         drafts: list[_DraftItem],
     ) -> list[_DraftItem]:
-        limits = {"conclusion": 8, "decision": 8, "todo": 10}
+        limits = {"conclusion": 16, "decision": 10, "todo": 15}
         limit = limits[field]
         if len(drafts) <= limit:
             return drafts
@@ -3907,7 +3929,7 @@ class MeetingSummaryModule:
         field: str,
     ) -> str:
         rules = {
-            "conclusion": "选择对理解会议有实质价值的现状、进展、问题、约束、数字、分歧和结论。合并同一业务主题下可共同表达的能力或背景，删除寒暄、行程、对象不明的零碎信息和已在决策/待办中完整表达的重复项。建议和未决方向只有在 text 保留其不确定性时才可选。",
+            "conclusion": "选择对理解会议有价值的现状、进展、问题、约束、数字指标、人名时间、观点判断、分歧和讨论要点。以一条一事为主：不同事实或指标分开成条，优先每条只引用 1 个 candidate_id，不要把多件不同的事用分号拼成一句。仅真正重复的信息才去重合并；不要只因某点已出现在决策或待办里就删掉对应的讨论背景与结论要点。寒暄、行程和对象不明的碎片可忽略；建议和未决方向保留其不确定性。",
             "decision": "只选择已拍板的新决定，或明确确认继续执行的数据安全边界、操作方式等既有原则。允许跨 candidate 组合互补证据：内部知识库/本地算力与不上传公有模型/资料不外泄应合并为一项完整数据使用原则；机器生成初稿、人工复核纠错、确认后固化流程复用应合并为一项完整工作方式；若决定使用‘这两个指标/这些因素’等指代，必须合并相邻上下文 candidate 并在 text 写明具体名称。排除现状、已完成进展、能力介绍、建议、设想、条件可能性、被否决方案和未确认计划。",
             "todo": "只选择明确尚未完成或正在推进的业务动作。需要补资料、再确认、继续纠错或推进都属于 todo，即使工作原则已获认可也不放进 decision。同一执行链上的修改至可用版本与固化流程复用应合并；通用抽取与漏项扫描的同义候选也必须合并。排除能不能/拟/建议的条件设想、已经完成的动作和无明确业务对象的聊天动作。",
         }[field]
