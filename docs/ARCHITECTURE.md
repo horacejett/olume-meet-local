@@ -972,7 +972,7 @@ flowchart LR
 | `server/venv_summary` | 仅总结服务（启动脚本检测到则优先用），可与主 venv 隔离 transformers 依赖 | 通过 `SUMMARY_SERVER_PYTHON` 覆盖 |
 | 量化 Qwen ASR 独立环境 | 由外部维护 | 只设置接口、模型名和鉴权 |
 
-依赖清单：[server/requirements.txt](../server/requirements.txt)（Flask 栈和启动器依赖）+ [server/requirements-models.txt](../server/requirements-models.txt)（funasr / qwen-asr / transformers / ModelScope 等）。
+依赖清单：[server/requirements.txt](../server/requirements.txt)（Flask 栈、启动器依赖 psutil 与拼音热词对齐依赖 pypinyin、候选词过滤 jieba）+ [server/requirements-models.txt](../server/requirements-models.txt)（funasr / qwen-asr / transformers / ModelScope 等）。
 
 ---
 

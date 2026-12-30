@@ -7,3 +7,5 @@ cryptography==41.0.7
 urllib3>=2.0.0
 docxtpl>=0.16.8
 psutil>=5.9,<8
+pypinyin>=0.56.0,<1.0.0
+jieba>=0.42.1,<0.43

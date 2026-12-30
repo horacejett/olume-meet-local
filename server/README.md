@@ -33,6 +33,7 @@ source venv/bin/activate  # Windows: venv\Scripts\activate
 # 2. 安装依赖（必须在 venv 激活状态下执行）
 pip install -r requirements.txt
 
+# 依赖说明：pypinyin（拼音热词对齐纠错）与 jieba（词典词保护）已包含在 requirements.txt 中。
 # 3. 启动服务（默认 http://localhost:5000）
 python run.py
 # 或使用脚本（自动使用 venv 的 Python）

@@ -698,6 +698,17 @@ def _run_offline_processing(app, meeting_id: int) -> None:
             # 控制（默认开启）；上游失败 / 超时 / 单条触发守卫都回退原文，
             # 绝不阻塞离线处理主链路，也绝不改动发言人与时间戳。
             try:
+                from services.hotword_pinyin_fix import fix_transcript_rows
+                py_fix = fix_transcript_rows(transcript_rows)
+                if py_fix.get("applied"):
+                    logging.getLogger(__name__).info(
+                        "[offline] meeting=%s 拼音热词规则修正 %d 处 (rows=%d): %s",
+                        meeting_id, py_fix["applied"], py_fix["rowsChanged"], py_fix.get("samples"),
+                    )
+            except Exception as py_exc:
+                logging.getLogger(__name__).warning("[offline] meeting=%s 拼音热词规则修正跳过: %s", meeting_id, py_exc)
+
+            try:
                 rows_for_correct = [r for r in transcript_rows if not r.get("qwen_asr_applied")]
                 if rows_for_correct:
                     correct_stat = correct_transcript_rows(
@@ -881,6 +892,17 @@ def _run_realtime_refine(app, meeting_id: int) -> None:
             # 在写库之前对 FunASR 输出做逐条修字（同音字、字串错配等）。
             # 由 REALTIME_REFINE_TEXT_CORRECT 控制（默认开启）；上游失败 / 超时 /
             # 单条触发幻听守卫都会回退原文，绝不阻塞 refine 流程本身。
+            try:
+                from services.hotword_pinyin_fix import fix_transcript_rows
+                py_fix = fix_transcript_rows(transcript_rows)
+                if py_fix.get("applied"):
+                    log.info(
+                        "[refine] meeting=%s 拼音热词规则修正 %d 处 (rows=%d): %s",
+                        meeting_id, py_fix["applied"], py_fix["rowsChanged"], py_fix.get("samples"),
+                    )
+            except Exception as py_exc:
+                log.warning("[refine] meeting=%s 拼音热词规则修正跳过: %s", meeting_id, py_exc)
+
             try:
                 rows_for_correct = [r for r in transcript_rows if not r.get("qwen_asr_applied")]
                 if rows_for_correct:

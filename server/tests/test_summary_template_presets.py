@@ -37,14 +37,19 @@ class SummaryTemplatePresetTests(unittest.TestCase):
         db.drop_all()
         self.ctx.pop()
 
-    def test_seed_creates_two_global_presets_once(self):
+    def test_seed_creates_global_presets_once(self):
         created = ensure_preset_summary_templates(db)
-        self.assertEqual(created, 2)
+        self.assertEqual(created, len(PRESET_SUMMARY_TEMPLATES))
 
         rows = SummaryTemplate.query.order_by(SummaryTemplate.name.asc()).all()
         self.assertEqual(len(rows), len(PRESET_SUMMARY_TEMPLATES))
         self.assertTrue(all(row.user_id is None for row in rows))
         self.assertEqual(sum(1 for row in rows if row.is_default), 1)
+        preset_names = {item["name"] for item in PRESET_SUMMARY_TEMPLATES}
+        for expected in ("煤矿安全生产例会（安全办公会）", "煤矿生产调度会（生产平衡会）", "煤矿班前会（六必讲安全教育）"):
+            self.assertIn(expected, preset_names)
+            row = next(r for r in rows if r.name == expected)
+            self.assertFalse(row.is_default)
 
         created_again = ensure_preset_summary_templates(db)
         self.assertEqual(created_again, 0)

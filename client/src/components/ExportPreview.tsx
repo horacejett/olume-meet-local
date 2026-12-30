@@ -3,6 +3,7 @@ import { DocxEditor, type DocxEditorRef } from '@eigenpal/docx-editor-react'
 import '@eigenpal/docx-editor-react/styles.css'
 import { summaryApi } from '../services/api'
 import { buildWordDocxBlob, type ExportData } from '../utils/exportUtils'
+import { shouldFallbackToBuiltinWordTemplate } from '../utils/exportTemplateFallback'
 
 const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
@@ -190,7 +191,12 @@ const WordPreview = forwardRef<WordEditorHandle, {
 
         let blob: Blob
         if (data.summaryTemplateId) {
-          blob = await summaryApi.exportTemplateWord(data.meetingId, summaryMode)
+          try {
+            blob = await summaryApi.exportTemplateWord(data.meetingId, summaryMode)
+          } catch (err) {
+            if (!shouldFallbackToBuiltinWordTemplate(err)) throw err
+            blob = await buildWordDocxBlob(data)
+          }
         } else {
           blob = await buildWordDocxBlob(data)
         }
