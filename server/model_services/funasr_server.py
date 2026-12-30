@@ -565,8 +565,8 @@ def _call_qwen_asr(wav_path: str) -> str:
     endpoint = _qwen_asr_offline_endpoint()
     model_name = qwen_asr_config.model_name()
     vllm = qwen_asr_config.api_style() == "vllm"
-    language = (os.getenv("QWEN_ASR_LANGUAGE") or "zh").strip() or "zh"
-    # 离线允许给一点随机性打破贪心 loop；环境变量名特意与实时区分。
+    language = (os.getenv("QWEN_ASR_LANGUAGE") or "auto").strip() or "auto"
+    # 离线默认贪心解码（temperature=0）；复读惩罚参数容易压制 EOS 导致续写幻觉，默认关闭。
     temperature = float(os.getenv("QWEN_ASR_OFFLINE_TEMPERATURE")
                         or os.getenv("QWEN_ASR_TEMPERATURE", "0.1"))
     enable_itn = _env_flag("QWEN_ASR_ENABLE_ITN", default=False)
@@ -582,8 +582,11 @@ def _call_qwen_asr(wav_path: str) -> str:
     parts: list[bytes] = [
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{model_name}\r\n".encode(),
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"temperature\"\r\n\r\n{temperature}\r\n".encode(),
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\n{language}\r\n".encode(),
     ]
+    if language.lower() not in ("", "auto"):
+        parts.append(
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\n{language}\r\n".encode()
+        )
     if vllm:
         parts.extend([
             f"--{boundary}\r\nContent-Disposition: form-data; name=\"max_completion_tokens\"\r\n\r\n{max_tokens}\r\n".encode(),
@@ -622,10 +625,12 @@ def _call_qwen_asr(wav_path: str) -> str:
 
     audio_b64 = base64.b64encode(wav_bytes).decode()
 
-    if language.lower().startswith("zh"):
+    if language.lower() in ("", "auto"):
+        lang_hint = "请准确逐字转写下面这段音频，保持说话原语言，不要翻译，不要总结。"
+    elif language.lower().startswith("zh"):
         lang_hint = "请将下面这段中文音频准确转写为中文文本。"
     else:
-        lang_hint = f"请将下面这段{language}音频准确转写为文本。"
+        lang_hint = f"请将下面这段{language}音频准确转写为原语言文本，不要翻译，不要总结。"
     if enable_itn:
         fmt_hint = "请输出经过ITN规范化后的文本，不要总结，不要翻译。"
     else:
@@ -760,12 +765,30 @@ def _strip_asr_chars(text: str) -> str:
     return "".join((text or "").split())
 
 
-def _is_overdense_asr_text(text: str, duration_ms: int) -> bool:
-    """字密 / 绝对长度闸门：单位时长产出字数过高则判定语义幻觉（m_316）。
+def _is_latin_dominant(text: str) -> bool:
+    letters = [ch for ch in (text or "") if ch.isalpha()]
+    if not letters:
+        return False
+    ascii_alpha = sum(1 for ch in letters if ord(ch) < 128)
+    return ascii_alpha / len(letters) > 0.8
 
-    ``OFFLINE_QWEN_MAX_CHARS_PER_SEC``（默认 12）与
-    ``OFFLINE_QWEN_OVERDENSE_MIN_CHARS``（默认 80）可调。
+
+def _is_overdense_asr_text(text: str, duration_ms: int) -> bool:
+    """字密 / 词密闸门：单位时长产出过高则判定语义幻觉（m_316）。
+
+    中文按非空白字数/秒（``OFFLINE_QWEN_MAX_CHARS_PER_SEC`` 默认 12）；
+    英文等拉丁文本按词数/秒（``OFFLINE_QWEN_MAX_WORDS_PER_SEC`` 默认 7，
+    ``OFFLINE_QWEN_OVERDENSE_MIN_WORDS`` 默认 25），避免正常英文语速被误杀。
     """
+    if _is_latin_dominant(text):
+        words = (text or "").split()
+        if len(words) < _env_int("OFFLINE_QWEN_OVERDENSE_MIN_WORDS", 25):
+            return False
+        duration_sec = max(int(duration_ms), 1) / 1000.0
+        max_wps = _env_float("OFFLINE_QWEN_MAX_WORDS_PER_SEC", 7.0)
+        if max_wps <= 0:
+            return False
+        return len(words) / duration_sec > max_wps
     stripped = _strip_asr_chars(text)
     min_chars = _env_int("OFFLINE_QWEN_OVERDENSE_MIN_CHARS", 80)
     if len(stripped) < min_chars:
@@ -808,6 +831,17 @@ def _clamp_qwen_asr_text(text: str) -> str:
     raw = (text or "").strip()
     if not raw:
         return ""
+    if _is_latin_dominant(raw):
+        max_words = max(16, int(stripped_len_budget * 0.8))
+        words = raw.split()
+        if len(words) <= max_words:
+            return raw
+        clipped = " ".join(words[:max_words]).rstrip("，,、；; ")
+        logger.warning(
+            "[Qwen-ASR] 英文输出超过词预算 %d，硬截断 %d→%d 词",
+            max_words, len(words), len(clipped.split()),
+        )
+        return clipped
     # 按去空白字符数计量；保留原文切片避免破坏标点位置过多
     compact = _strip_asr_chars(raw)
     if len(compact) <= stripped_len_budget:

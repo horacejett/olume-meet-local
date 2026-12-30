@@ -15,6 +15,7 @@ def clip(monkeypatch, tmp_path):
     monkeypatch.setenv("QWEN_ASR_API_KEY", "private-asr-key")
     monkeypatch.setenv("LOCAL_MODEL_TOKEN", "legacy")
     monkeypatch.setenv("QWEN_ASR_API_STYLE", "openai")
+    monkeypatch.setenv("QWEN_ASR_LANGUAGE", "zh")
     monkeypatch.delenv("QWEN_ASR_HEALTH_ENDPOINT", raising=False)
     monkeypatch.setattr(fun, "_qwen_hotwords", lambda: [HotwordEntry("会议", 100)])
     path = tmp_path / "clip.wav"
