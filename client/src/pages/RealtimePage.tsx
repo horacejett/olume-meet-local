@@ -1,3 +1,4 @@
+import { buildHttpsMicUrl, checkMicAvailability, describeMicrophoneError } from '../utils/micAccess'
 import { Dialog } from '@headlessui/react'
 import { saveAs } from 'file-saver'
 import { clearRecording, MAX_RECORDING_BYTES, MAX_RECORDINGS, recordingKey, recoverRecording, savePart } from '../utils/recordingBackup'
@@ -172,6 +173,7 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
   const savedRef = useRef(false)
   const [isLeaving, setIsLeaving] = useState(false)
   const [error, setError] = useState('')
+  const [micHttpsUrl, setMicHttpsUrl] = useState('')
   const [speakerPendingCount, setSpeakerPendingCount] = useState(0)
   /** 底部实时转录滚动缓冲（约 5s 窗口，每 2s 剔除最早 chunk） */
   const [liveDraftChunks, setLiveDraftChunks] = useState<LiveDraftChunk[]>([])
@@ -767,7 +769,11 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
   }
 
   function createGatedStream(stream: MediaStream) {
-    const audioCtx = new AudioContext()
+    const AudioCtx = typeof window !== 'undefined'
+      ? (window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext)
+      : undefined
+    if (!AudioCtx) return stream
+    const audioCtx = new AudioCtx()
     audioCtxRef.current = audioCtx
     const source = audioCtx.createMediaStreamSource(stream)
     const analyser = audioCtx.createAnalyser()
@@ -825,8 +831,18 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
       setError('登录态已失效，请重新登录')
       return
     }
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError('当前浏览器不支持麦克风采集')
+    setMicHttpsUrl('')
+    const hasGum = typeof navigator.mediaDevices?.getUserMedia === 'function'
+    const isSecure = typeof window !== 'undefined' ? window.isSecureContext : undefined
+    const availability = checkMicAvailability({
+      hasGetUserMedia: hasGum,
+      isSecureContext: isSecure,
+    })
+    if (!availability.ok) {
+      setError(availability.message)
+      if (availability.code === 'insecure_context' && typeof window !== 'undefined' && window.location) {
+        setMicHttpsUrl(buildHttpsMicUrl(window.location.hostname, window.location.pathname))
+      }
       setAudioStatus('error')
       return
     }
@@ -853,6 +869,12 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
       mediaStreamRef.current = stream
       const recordStream = live && !isCloud && typeof AudioContext !== 'undefined' ? createGatedStream(stream) : stream
 
+      if (typeof MediaRecorder === 'undefined') {
+        stream.getTracks().forEach(track => track.stop())
+        setAudioStatus('error')
+        setError('当前浏览器不支持录音编码（MediaRecorder），请使用新版 Chrome、Edge 或 Safari 浏览器。')
+        return
+      }
       const preferred = 'audio/webm;codecs=opus'
       const mimeType = MediaRecorder.isTypeSupported(preferred) ? preferred : ''
       // 2026-05-13 Round 1 修复：MediaRecorder 默认 opus 码率约 32kbps，
@@ -918,8 +940,8 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
       if (cancelled()) return
       await stopAudioStreaming()
       setAudioStatus('error')
-      setError((err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
-        '无法开始录音，请检查麦克风权限、设备和网络。')
+      const apiError = (err as { response?: { data?: { error?: string } } })?.response?.data?.error
+      setError(apiError || describeMicrophoneError(err))
     }
   }
 
@@ -1445,7 +1467,20 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
               </div>}
             </div>
 
-            {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+            {error && (
+              <div role="alert" className="space-y-2">
+                <p className="text-sm text-rose-700">{error}</p>
+                {micHttpsUrl && (
+                  <a
+                    href={micHttpsUrl}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-primary text-white px-3.5 py-2 text-xs font-bold hover:bg-indigo-700 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-base">lock</span>
+                    切换到 HTTPS 地址使用麦克风（{micHttpsUrl}）
+                  </a>
+                )}
+              </div>
+            )}
             {connectionWarning && recording && <p role="status" className="text-sm text-amber-800">{connectionWarning}</p>}
             {backupWarning && recording && <p role="status" className="text-sm text-amber-800">无法完整缓存录音。请保持页面打开，结束时保存或下载。</p>}
 
