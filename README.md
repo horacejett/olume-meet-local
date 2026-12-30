@@ -108,7 +108,7 @@ PY
 
 ### 一键启动
 
-局域网其他设备通过 HTTP IP 访问时浏览器会禁用麦克风权限，可执行 `sudo deploy/setup_https_nginx.sh` 开启 nginx HTTPS（443 与 80 共存、不强制跳转），再用 `https://<局域网IP>/` 访问麦克风功能。 若希望局域网电脑访问 HTTPS 完全不弹证书警告，只需每台电脑一次性安装根证书：浏览器下载 `http://<局域网IP>/olome-ca.crt` 后导入系统“受信任的根证书颁发机构”（Windows 管理员 PowerShell 也可执行 `Import-Certificate -FilePath .\olome-local-ca.crt -CertStoreLocation Cert:\LocalMachine\Root`），之后访问 `https://<局域网IP>/` 永久免提示。
+局域网其他设备通过 HTTP IP 访问时浏览器会禁用麦克风权限，可执行 `sudo deploy/setup_https_nginx.sh` 开启 nginx HTTPS（443 与 80 共存、不强制跳转），再用 `https://<局域网IP>/` 访问麦克风功能。 若希望局域网电脑访问 HTTPS 完全不弹证书警告，只需每台电脑一次性安装根证书：浏览器下载 `http://<局域网IP>/olume-ca.crt` 后导入系统“受信任的根证书颁发机构”（Windows 管理员 PowerShell 也可执行 `Import-Certificate -FilePath .\olume-local-ca.crt -CertStoreLocation Cert:\LocalMachine\Root`），之后访问 `https://<局域网IP>/` 永久免提示。
 
 支持 Linux 和 macOS。已有环境升级时，先执行一次 `server/venv/bin/python -m pip install -r server/requirements.txt` 补齐进程检查依赖 psutil 与拼音热词对齐依赖 pypinyin。模型相关依赖、权重、FFmpeg 和 ffprobe 需事先准备好。独立部署量化 Qwen ASR 后，在 `server/.env` 填写 `QWEN_ASR_ENDPOINT_FOR_OFFLINE`、`QWEN_ASR_MODEL_NAME` 和实际服务所需的鉴权。旧配置中的 `START_QWEN_ASR` 不生效。
 

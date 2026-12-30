@@ -1480,8 +1480,8 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
                       切换到 HTTPS 地址使用麦克风（{micHttpsUrl}）
                     </a>
                     <a
-                      href="/olome-ca.crt"
-                      download="olome-local-ca.crt"
+                      href="/olume-ca.crt"
+                      download="olume-local-ca.crt"
                       className="inline-flex items-center gap-1 text-xs font-semibold text-primary underline hover:text-indigo-700"
                     >
                       下载信任证书（每台电脑安装一次后永久免提示）
