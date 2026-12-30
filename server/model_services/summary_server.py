@@ -32,7 +32,7 @@ SUMMARY_SYSTEM = (
 
 SUMMARY_FIELD_INSTRUCTIONS = """## 字段定义
 1. conclusions：核心结论。提取会议中形成的共识、判断、分析结果、阶段性结论，例如“当前方案风险可控”“客户更关注交付稳定性”“现有方案需要补充异常处理”。不包含明确要执行的拍板事项。
-2. decisions：关键决策。提取会议中已经明确决定、拍板、批准、否决、选定，或明确认可并确认继续采用的工作原则、能力边界和操作方式。不要求原文必须出现“决定”或“确定”字样；一项既有原则在会上被明确确认继续执行，也属于决策。单纯的现状描述、能力介绍、设想、建议、可能性或未确认计划不属于决策。
+2. decisions：关键决策。提取会议中已经明确决定、拍板、批准、否决、选定，或明确认可并确认继续采用的工作原则、能力边界和操作方式。不要求原文必须出现“决定”或“确定”字样；一项既有原则在会上被明确确认继续执行，也属于决策。单纯的现状描述、能力介绍、设想、建议、可能性或未确认计划不属于决策。 仅指本场会议达成的决定：历史故事、人物事迹或背景介绍中提到的过去决定（如“某年某人决定建馆”）、外单位或历史文件中提到的决定不属于本场决策，只能放入 conclusions 或忽略，严禁写入 decisions。
 3. todos：待办事项。只提取需要后续执行的任务。原文明确存在需要补充、收集、核实、确认、整改、继续处理或推进的未完成动作时必须提取。负责人或截止时间不明确时，只将对应字段留空，不能删除待办，严禁推断。
 4. conclusions 和 decisions 必须去重，同一条信息不要同时出现在两个字段。
 5. 如果一句话既包含判断又包含行动，请拆成两条：判断或原因放 conclusions，行动、拍板或执行安排放 decisions。
@@ -1015,7 +1015,7 @@ def _generate_evidence_summary(
 
 def _is_auto_meeting_title(title: str) -> bool:
     t = (title or "").strip()
-    return not t or t == "会议纪要" or bool(re.fullmatch(r"会议\d{14}", t))
+    return not t or t == "会议纪要" or bool(re.fullmatch(r"会议[\s_-]*(?:\d{14}|\d{4}-\d{2}-\d{2}[\s_-]\d{2}-\d{2}-\d{2})", t))
 
 
 def _ensure_semantic_topic_on_outcome(outcome: SummaryOutcome) -> SummaryOutcome:

@@ -114,6 +114,7 @@ export default function HomePage() {
               type="button"
               onClick={() => {
                 setMeetingTitle(buildDefaultMeetingTitle())
+                setMeetingNote('')
                 setSubmitError('')
                 setShowMeetingModal(true)
               }}
@@ -245,7 +246,7 @@ export default function HomePage() {
                     value={meetingTitle}
                     onChange={(e) => setMeetingTitle(e.target.value)}
                     className="w-full h-12 px-4 rounded-xl border-none bg-white text-slate-800 placeholder-slate-400 focus:ring-2 focus:ring-primary/20 shadow-sm"
-                    placeholder="会议20250609143055"
+                    placeholder="会议 2026-01-01 09-00-00"
                     type="text"
                   />
                 </div>
@@ -291,7 +292,7 @@ export default function HomePage() {
                     value={meetingNote}
                     onChange={(e) => setMeetingNote(e.target.value)}
                     className="w-full p-4 rounded-xl border-none bg-white text-slate-800 placeholder-slate-400 focus:ring-2 focus:ring-primary/20 shadow-sm resize-none"
-                    placeholder="重点关注预算风险与排期冲突"
+                    placeholder=""
                     rows={2}
                   />
                 </div>

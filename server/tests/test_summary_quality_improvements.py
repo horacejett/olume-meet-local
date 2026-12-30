@@ -94,6 +94,11 @@ def test_semantic_topic_only_replaces_auto_timestamp_title():
     assert out.summary["topic"] == "陕西历史博物馆讲解参观"
     assert m.called
 
+    new_fmt = _outcome({"topic": "会议 2026-12-30 17-16-59", "conclusions": ["煤矿安全例会讨论隐患"], "decisions": [], "todos": []})
+    with mock.patch.object(summary_server, "_call_transformers", return_value="煤矿安全隐患讨论"):
+        out_fmt = summary_server._ensure_semantic_topic_on_outcome(new_fmt)
+    assert out_fmt.summary["topic"] == "煤矿安全隐患讨论"
+
     named = _outcome({"topic": "周例会", "conclusions": ["讨论排班"], "decisions": [], "todos": []})
     with mock.patch.object(summary_server, "_call_transformers") as m2:
         out2 = summary_server._ensure_semantic_topic_on_outcome(named)
@@ -126,3 +131,13 @@ def test_latin_transcript_prefers_chinese_detailed_summary():
     with mock.patch.object(summary_server, "_generate_summary_from_transcripts", return_value=rich_cn):
         out = summary_server._fallback_empty_evidence_summary(ledger, "English meeting", transcripts, None, "full")
     assert out.summary == rich_cn
+
+
+def test_historical_or_third_party_decisions_demoted_but_current_kept():
+    m = MeetingSummaryModule
+    assert m._is_non_meeting_decision("建设新的博物馆，所以有了这座博物馆。", "陕西历史博物馆的建设源于周恩来总理陪同越南总理参观时要求陕西省政府建新馆的决策")
+    assert m._is_non_meeting_decision("周恩来总理决定修建一座新馆", "周总理决定建馆")
+    assert m._is_non_meeting_decision("一九七三年决定建设这座博物馆", "历史决定")
+    assert not m._is_non_meeting_decision("我们决定三零一零八工作面本周每天产量压减到一千八百吨", "压产至1800吨")
+    assert not m._is_non_meeting_decision("经讨论，会议决定下周三前完成风筒更换", "下周三换风筒")
+    assert not m._is_non_meeting_decision("内部资料不能上传豆包等公有模型", "内部资料不上传公有模型")

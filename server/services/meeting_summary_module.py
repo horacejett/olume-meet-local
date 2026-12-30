@@ -59,6 +59,17 @@ _COMPLETED_ACTION_HINT = re.compile(
     r"找了|梳理了|分解了|组建了|讨论过|做完了"
 )
 _EXPLICIT_DECISION_CUE = re.compile(r"决定|确定(?:采用|执行|选用|不做|暂不)|同意|批准|否决|统一采用|拍板")
+_DECISION_QUOTE_CUE = re.compile(
+    r"决定|拍板|批准|否决|同意|确定(?:采用|执行|选用|不做|暂不|为|下周|本月|今天)|决议|达成共识|共识|定下来|选定|统一采用"
+)
+_MEETING_CURRENT_CUE = re.compile(
+    r"本次会议|本次讨论|会上|我们(?:决定|确定|一致|建议)|大家(?:一致|决定|同意)|一致同意|经讨论|会议(?:决定|明确|确定|议定)"
+)
+_NARRATED_HISTORY_HINT = re.compile(
+    r"总理|主席|总书记|皇帝|朝代|唐代|宋代|明代|清代|民国|建国后|解放后|历史人物|"
+    r"陪同.{0,10}参观|一九[〇零一二三四五六七八九]{2}年|公元\d+|"
+    r"\d{4}\s*年.{0,16}(?:决定|批准|要求.{0,6}(?:政府|建|修建)|修建|建馆)"
+)
 _SECURITY_BOUNDARY_HINT = re.compile(
     r"不得|禁止|不能.{0,20}上传|不可能.{0,30}(?:上传|往上传)|不上传|"
     r"不要.{0,12}(?:外泄|放出去)"
@@ -2036,6 +2047,13 @@ class MeetingSummaryModule:
                 verdicts[draft.item_id] = candidate_verdict
         return verdicts
 
+    @staticmethod
+    def _is_non_meeting_decision(quote: str, claim: str = "") -> bool:
+        q = (quote or "").strip()
+        if _MEETING_CURRENT_CUE.search(q):
+            return False
+        return bool(_NARRATED_HISTORY_HINT.search(f"{q} {claim or ''}"))
+
     def _resolve_fields(
         self,
         candidates: list[_Candidate],
@@ -2191,7 +2209,34 @@ class MeetingSummaryModule:
             )
         self._restore_supported_scope_facts(result, candidates, verdicts, warnings)
         self._restore_supported_capability_facts(result, candidates, verdicts, warnings)
-        return self._deduplicate_final_items(result, candidate_index, warnings)
+        deduped = self._deduplicate_final_items(result, candidate_index, warnings)
+        kept_decisions: list[_FinalItem] = []
+        for item in deduped["decision"]:
+            quotes = " ".join(
+                candidate_index[cid].evidence_quote
+                for cid in item.candidate_ids
+                if cid in candidate_index
+            )
+            claims = " ".join(
+                candidate_index[cid].claim
+                for cid in item.candidate_ids
+                if cid in candidate_index
+            )
+            if self._is_non_meeting_decision(quotes, claims):
+                warnings.append("non_meeting_decision_demoted_to_conclusion")
+                deduped["conclusion"].append(
+                    _FinalItem(
+                        field="conclusion",
+                        candidate_ids=list(item.candidate_ids),
+                        text=item.text,
+                        owner=item.owner,
+                        deadline=item.deadline,
+                    )
+                )
+            else:
+                kept_decisions.append(item)
+        deduped["decision"] = kept_decisions
+        return deduped
 
     @staticmethod
     def _restore_directly_quoted_verdicts(
@@ -3781,7 +3826,7 @@ class MeetingSummaryModule:
 硬规则：
 1. evidence_quote 必须是所引用 anchor 原文中的最短连续引文，禁止改写引文；anchor_ids 必须真实存在。引文尾部若已进入错乱内容，必须在语义完整处截断。
 2. claim 可做忠实压缩，但不得新增原文没有的人名、数字、日期、方案、因果或确定程度。原文的“可能/大概/约/尚不确定”必须原样保留；“不要外泄”是要求，不能写成“已确保不外泄”。
-3. kind 只能是 conclusion、decision、todo。conclusion 指讨论中陈述的背景、事实、现状、方案选项或讨论要点（例如“招新地点有三个选择：操场、图书馆楼下……”“操场学生流动量大但天热”），即使尚未拍板也属于 conclusion。建议、设想、能力介绍、条件可能性不是 decision；会上明确确认继续执行的数据安全边界、操作方式等既有原则是 decision。
+3. kind 只能是 conclusion、decision、todo。conclusion 指讨论中陈述的背景、事实、现状、方案选项、历史故事或讨论要点。decision（核心决策）只收录本场会议与会者在本次讨论中共同做出或确认的决定、共识与执行安排，且 evidence_quote 中必须有“决定/同意/确定/拍板”等明确决策原话。历史事件、人物事迹、过去年份或外单位做过的决定（如“某年某人决定建馆”）一律只能归 conclusion，严禁标成 decision。建议、设想、条件可能性也不是 decision。
 4. todo 只收录 pending 或 in_progress 的明确业务动作（谁要去做什么具体事）。凡是原文明示“需要/还要/继续/再去”补充、确认、修正、推进的未完成工作，应归 todo；“讨论某主题”本身不是具体待办动作。
 5. “能不能、是否可以、拟、建议、可以考虑”而没有执行承诺时，action_status=conditional，不能进入 todo；“已准备、已完成、已经做过”属于 completed，不能进入 todo。聊天中的提醒、就座、离开等无明确业务对象的动作不是会议待办。
 6. 负责人和期限没有明确指派时必须为空。说话人标签、材料提供者、被提及者不自动等于负责人。
@@ -3930,7 +3975,7 @@ class MeetingSummaryModule:
     ) -> str:
         rules = {
             "conclusion": "选择对理解会议有价值的现状、进展、问题、约束、数字指标、人名时间、观点判断、分歧和讨论要点。以一条一事为主：不同事实或指标分开成条，优先每条只引用 1 个 candidate_id，不要把多件不同的事用分号拼成一句。仅真正重复的信息才去重合并；不要只因某点已出现在决策或待办里就删掉对应的讨论背景与结论要点。寒暄、行程和对象不明的碎片可忽略；建议和未决方向保留其不确定性。",
-            "decision": "只选择已拍板的新决定，或明确确认继续执行的数据安全边界、操作方式等既有原则。允许跨 candidate 组合互补证据：内部知识库/本地算力与不上传公有模型/资料不外泄应合并为一项完整数据使用原则；机器生成初稿、人工复核纠错、确认后固化流程复用应合并为一项完整工作方式；若决定使用‘这两个指标/这些因素’等指代，必须合并相邻上下文 candidate 并在 text 写明具体名称。排除现状、已完成进展、能力介绍、建议、设想、条件可能性、被否决方案和未确认计划。",
+            "decision": "只选择本场与会者已拍板的新决定或本次明确确认继续执行的原则；历史故事、人物介绍、过去年份或第三方曾经做过的决定不属于本场决策，一律排除。候选 evidence_quote 中没有明确决策原话或缺乏本场决策语境的不要选。允许跨 candidate 组合互补证据：内部知识库/本地算力与不上传公有模型/资料不外泄应合并为一项完整数据使用原则；机器生成初稿、人工复核纠错、确认后固化流程复用应合并为一项完整工作方式；若决定使用‘这两个指标/这些因素’等指代，必须合并相邻上下文 candidate 并在 text 写明具体名称。排除现状、已完成进展、能力介绍、建议、设想、条件可能性、被否决方案和未确认计划。",
             "todo": "只选择明确尚未完成或正在推进的业务动作。需要补资料、再确认、继续纠错或推进都属于 todo，即使工作原则已获认可也不放进 decision。同一执行链上的修改至可用版本与固化流程复用应合并；通用抽取与漏项扫描的同义候选也必须合并。排除能不能/拟/建议的条件设想、已经完成的动作和无明确业务对象的聊天动作。",
         }[field]
         ledger = [candidate.to_model_dict(anchors) for candidate in candidates]
