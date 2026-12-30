@@ -64,6 +64,12 @@ server {
     proxy_read_timeout 3600s;
     proxy_send_timeout 3600s;
 
+    location = /olome-ca.crt {
+        alias /etc/nginx/ssl/olome-ca.crt;
+        default_type application/x-x509-ca-cert;
+        add_header Content-Disposition 'attachment; filename="olome-local-ca.crt"';
+    }
+
     location / {
         proxy_pass http://127.0.0.1:5173;
         proxy_http_version 1.1;

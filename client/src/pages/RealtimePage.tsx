@@ -1471,13 +1471,22 @@ function RecordingSession({ meetingId, recoveryRequested }: { meetingId: string;
               <div role="alert" className="space-y-2">
                 <p className="text-sm text-rose-700">{error}</p>
                 {micHttpsUrl && (
-                  <a
-                    href={micHttpsUrl}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-primary text-white px-3.5 py-2 text-xs font-bold hover:bg-indigo-700 transition-colors"
-                  >
-                    <span className="material-symbols-outlined text-base">lock</span>
-                    切换到 HTTPS 地址使用麦克风（{micHttpsUrl}）
-                  </a>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <a
+                      href={micHttpsUrl}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-primary text-white px-3.5 py-2 text-xs font-bold hover:bg-indigo-700 transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-base">lock</span>
+                      切换到 HTTPS 地址使用麦克风（{micHttpsUrl}）
+                    </a>
+                    <a
+                      href="/olome-ca.crt"
+                      download="olome-local-ca.crt"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-primary underline hover:text-indigo-700"
+                    >
+                      下载信任证书（每台电脑安装一次后永久免提示）
+                    </a>
+                  </div>
                 )}
               </div>
             )}
